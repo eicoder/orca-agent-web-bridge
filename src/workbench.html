@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>交接工作台</title>
+  <link rel="stylesheet" href="./workbench.css">
+  <link rel="stylesheet" href="./artifacts.css">
+</head>
+<body>
+  <div id="app" class="app" aria-busy="true">
+    <header class="app-header">
+      <div class="brand"><span class="brand-mark" title="Agent Web Bridge (AWB)" aria-label="Agent Web Bridge"><svg class="awb-logo awb-logo-light" viewBox="132 62 1098 1098" role="img" aria-hidden="true"><defs>
+    <linearGradient id="awbInnerBridge" x1="484" y1="488" x2="830" y2="680" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#06AFE5"/>
+      <stop offset="0.5" stop-color="#087ED2"/>
+      <stop offset="1" stop-color="#133EAD"/>
+    </linearGradient>
+  </defs><path id="outer-left" fill="#133EAD" d="M 596.0,142.0 L 570.0,137.0 L 530.0,138.0 L 497.0,147.0 L 471.0,160.0 L 261.0,286.0 L 248.0,295.0 L 227.0,315.0 L 213.0,334.0 L 200.0,359.0 L 193.0,379.0 L 190.0,392.0 L 187.0,418.0 L 187.0,653.0 L 193.0,686.0 L 201.0,707.0 L 211.0,725.0 L 221.0,738.0 L 233.0,751.0 L 248.0,764.0 L 354.0,830.0 L 374.0,841.0 L 393.0,848.0 L 420.0,853.0 L 444.0,853.0 L 465.0,849.0 L 485.0,842.0 L 499.0,835.0 L 692.0,719.0 L 707.0,709.0 L 712.0,704.0 L 712.0,702.0 L 703.0,695.0 L 638.0,657.0 L 625.0,651.0 L 612.0,650.0 L 601.0,654.0 L 479.0,727.0 L 460.0,733.0 L 441.0,733.0 L 430.0,730.0 L 420.0,725.0 L 331.0,670.0 L 319.0,657.0 L 313.0,644.0 L 311.0,634.0 L 311.0,427.0 L 316.0,407.0 L 326.0,391.0 L 342.0,377.0 L 385.0,352.0 L 515.0,272.0 L 525.0,267.0 L 545.0,262.0 L 561.0,263.0 L 578.0,269.0 L 687.0,334.0 L 719.0,355.0 L 731.0,371.0 L 735.0,382.0 L 736.0,437.0 L 745.0,433.0 L 847.0,371.0 L 856.0,364.0 L 861.0,355.0 L 860.0,335.0 L 853.0,311.0 L 845.0,296.0 L 829.0,277.0 L 801.0,257.0 L 794.0,254.0 L 781.0,245.0 L 774.0,242.0 L 642.0,163.0 L 616.0,149.0 Z"/><path id="outer-right" fill="#06AFE5" d="M 974.0,366.0 L 959.0,363.0 L 936.0,362.0 L 919.0,364.0 L 890.0,373.0 L 876.0,380.0 L 768.0,447.0 L 726.0,471.0 L 676.0,502.0 L 664.0,512.0 L 682.0,524.0 L 706.0,538.0 L 708.0,538.0 L 749.0,563.0 L 758.0,566.0 L 764.0,566.0 L 776.0,561.0 L 896.0,489.0 L 906.0,484.0 L 916.0,481.0 L 934.0,480.0 L 949.0,484.0 L 957.0,488.0 L 1032.0,535.0 L 1041.0,544.0 L 1049.0,558.0 L 1052.0,570.0 L 1052.0,772.0 L 1048.0,786.0 L 1038.0,802.0 L 1028.0,811.0 L 1009.0,823.0 L 985.0,836.0 L 972.0,845.0 L 904.0,884.0 L 889.0,894.0 L 875.0,901.0 L 855.0,914.0 L 844.0,919.0 L 830.0,922.0 L 812.0,921.0 L 796.0,915.0 L 663.0,838.0 L 650.0,822.0 L 646.0,811.0 L 644.0,776.0 L 523.0,848.0 L 519.0,854.0 L 518.0,868.0 L 524.0,886.0 L 535.0,904.0 L 551.0,920.0 L 571.0,933.0 L 741.0,1030.0 L 771.0,1042.0 L 798.0,1047.0 L 828.0,1047.0 L 857.0,1041.0 L 873.0,1035.0 L 893.0,1025.0 L 922.0,1007.0 L 978.0,976.0 L 983.0,972.0 L 1105.0,902.0 L 1122.0,889.0 L 1139.0,871.0 L 1151.0,854.0 L 1160.0,836.0 L 1168.0,813.0 L 1173.0,780.0 L 1173.0,551.0 L 1170.0,529.0 L 1161.0,501.0 L 1154.0,487.0 L 1144.0,472.0 L 1124.0,451.0 L 1115.0,444.0 L 999.0,376.0 Z"/><path id="inner-neural-bridge" fill="url(#awbInnerBridge)" d="M 416.0,458.0 L 408.0,475.0 L 403.0,496.0 L 403.0,517.0 L 406.0,532.0 L 410.0,543.0 L 420.0,561.0 L 437.0,579.0 L 451.0,588.0 L 474.0,597.0 L 486.0,599.0 L 505.0,599.0 L 518.0,597.0 L 531.0,593.0 L 559.0,577.0 L 569.0,577.0 L 576.0,580.0 L 765.0,690.0 L 771.0,696.0 L 775.0,704.0 L 778.0,725.0 L 782.0,737.0 L 791.0,754.0 L 811.0,775.0 L 822.0,782.0 L 840.0,790.0 L 854.0,793.0 L 875.0,794.0 L 890.0,792.0 L 905.0,787.0 L 919.0,780.0 L 936.0,767.0 L 943.0,760.0 L 954.0,744.0 L 963.0,723.0 L 966.0,707.0 L 966.0,690.0 L 962.0,670.0 L 956.0,655.0 L 944.0,637.0 L 931.0,625.0 L 914.0,614.0 L 889.0,606.0 L 863.0,605.0 L 840.0,610.0 L 823.0,618.0 L 807.0,629.0 L 798.0,630.0 L 788.0,626.0 L 718.0,584.0 L 711.0,581.0 L 688.0,566.0 L 679.0,562.0 L 669.0,555.0 L 603.0,517.0 L 595.0,506.0 L 591.0,479.0 L 584.0,460.0 L 576.0,447.0 L 556.0,427.0 L 544.0,420.0 L 526.0,413.0 L 510.0,410.0 L 491.0,410.0 L 466.0,416.0 L 448.0,425.0 L 434.0,436.0 L 427.0,443.0 Z"/></svg><svg class="awb-logo awb-logo-dark" viewBox="132 62 1098 1098" role="img" aria-hidden="true"><defs>
+    <linearGradient id="awbInnerBridgeDark" x1="484" y1="488" x2="830" y2="680" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#06AFE5"/>
+      <stop offset="0.5" stop-color="#1683E6"/>
+      <stop offset="1" stop-color="#3B7AF0"/>
+    </linearGradient>
+  </defs><path id="outer-left" fill="#3B7AF0" d="M 596.0,142.0 L 570.0,137.0 L 530.0,138.0 L 497.0,147.0 L 471.0,160.0 L 261.0,286.0 L 248.0,295.0 L 227.0,315.0 L 213.0,334.0 L 200.0,359.0 L 193.0,379.0 L 190.0,392.0 L 187.0,418.0 L 187.0,653.0 L 193.0,686.0 L 201.0,707.0 L 211.0,725.0 L 221.0,738.0 L 233.0,751.0 L 248.0,764.0 L 354.0,830.0 L 374.0,841.0 L 393.0,848.0 L 420.0,853.0 L 444.0,853.0 L 465.0,849.0 L 485.0,842.0 L 499.0,835.0 L 692.0,719.0 L 707.0,709.0 L 712.0,704.0 L 712.0,702.0 L 703.0,695.0 L 638.0,657.0 L 625.0,651.0 L 612.0,650.0 L 601.0,654.0 L 479.0,727.0 L 460.0,733.0 L 441.0,733.0 L 430.0,730.0 L 420.0,725.0 L 331.0,670.0 L 319.0,657.0 L 313.0,644.0 L 311.0,634.0 L 311.0,427.0 L 316.0,407.0 L 326.0,391.0 L 342.0,377.0 L 385.0,352.0 L 515.0,272.0 L 525.0,267.0 L 545.0,262.0 L 561.0,263.0 L 578.0,269.0 L 687.0,334.0 L 719.0,355.0 L 731.0,371.0 L 735.0,382.0 L 736.0,437.0 L 745.0,433.0 L 847.0,371.0 L 856.0,364.0 L 861.0,355.0 L 860.0,335.0 L 853.0,311.0 L 845.0,296.0 L 829.0,277.0 L 801.0,257.0 L 794.0,254.0 L 781.0,245.0 L 774.0,242.0 L 642.0,163.0 L 616.0,149.0 Z"/><path id="outer-right" fill="#06AFE5" d="M 974.0,366.0 L 959.0,363.0 L 936.0,362.0 L 919.0,364.0 L 890.0,373.0 L 876.0,380.0 L 768.0,447.0 L 726.0,471.0 L 676.0,502.0 L 664.0,512.0 L 682.0,524.0 L 706.0,538.0 L 708.0,538.0 L 749.0,563.0 L 758.0,566.0 L 764.0,566.0 L 776.0,561.0 L 896.0,489.0 L 906.0,484.0 L 916.0,481.0 L 934.0,480.0 L 949.0,484.0 L 957.0,488.0 L 1032.0,535.0 L 1041.0,544.0 L 1049.0,558.0 L 1052.0,570.0 L 1052.0,772.0 L 1048.0,786.0 L 1038.0,802.0 L 1028.0,811.0 L 1009.0,823.0 L 985.0,836.0 L 972.0,845.0 L 904.0,884.0 L 889.0,894.0 L 875.0,901.0 L 855.0,914.0 L 844.0,919.0 L 830.0,922.0 L 812.0,921.0 L 796.0,915.0 L 663.0,838.0 L 650.0,822.0 L 646.0,811.0 L 644.0,776.0 L 523.0,848.0 L 519.0,854.0 L 518.0,868.0 L 524.0,886.0 L 535.0,904.0 L 551.0,920.0 L 571.0,933.0 L 741.0,1030.0 L 771.0,1042.0 L 798.0,1047.0 L 828.0,1047.0 L 857.0,1041.0 L 873.0,1035.0 L 893.0,1025.0 L 922.0,1007.0 L 978.0,976.0 L 983.0,972.0 L 1105.0,902.0 L 1122.0,889.0 L 1139.0,871.0 L 1151.0,854.0 L 1160.0,836.0 L 1168.0,813.0 L 1173.0,780.0 L 1173.0,551.0 L 1170.0,529.0 L 1161.0,501.0 L 1154.0,487.0 L 1144.0,472.0 L 1124.0,451.0 L 1115.0,444.0 L 999.0,376.0 Z"/><path id="inner-neural-bridge" fill="url(#awbInnerBridgeDark)" d="M 416.0,458.0 L 408.0,475.0 L 403.0,496.0 L 403.0,517.0 L 406.0,532.0 L 410.0,543.0 L 420.0,561.0 L 437.0,579.0 L 451.0,588.0 L 474.0,597.0 L 486.0,599.0 L 505.0,599.0 L 518.0,597.0 L 531.0,593.0 L 559.0,577.0 L 569.0,577.0 L 576.0,580.0 L 765.0,690.0 L 771.0,696.0 L 775.0,704.0 L 778.0,725.0 L 782.0,737.0 L 791.0,754.0 L 811.0,775.0 L 822.0,782.0 L 840.0,790.0 L 854.0,793.0 L 875.0,794.0 L 890.0,792.0 L 905.0,787.0 L 919.0,780.0 L 936.0,767.0 L 943.0,760.0 L 954.0,744.0 L 963.0,723.0 L 966.0,707.0 L 966.0,690.0 L 962.0,670.0 L 956.0,655.0 L 944.0,637.0 L 931.0,625.0 L 914.0,614.0 L 889.0,606.0 L 863.0,605.0 L 840.0,610.0 L 823.0,618.0 L 807.0,629.0 L 798.0,630.0 L 788.0,626.0 L 718.0,584.0 L 711.0,581.0 L 688.0,566.0 L 679.0,562.0 L 669.0,555.0 L 603.0,517.0 L 595.0,506.0 L 591.0,479.0 L 584.0,460.0 L 576.0,447.0 L 556.0,427.0 L 544.0,420.0 L 526.0,413.0 L 510.0,410.0 L 491.0,410.0 L 466.0,416.0 L 448.0,425.0 L 434.0,436.0 L 427.0,443.0 Z"/></svg></span><span id="workspace-name" class="project-name">正在连接项目…</span></div>
+      <button class="icon-button" id="diagnostics-button" title="设置与工作区" aria-label="设置与工作区" data-icon="settings"></button>
+      <div class="workspace-line"><span class="workspace-dot"></span><span id="workspace-context">正在连接工作区…</span></div>
+      <nav class="view-switcher" role="tablist" aria-label="功能视图">
+        <button id="tab-handoff" class="view-tab" role="tab" aria-selected="true" type="button">交接工作台</button>
+        <button id="tab-artifacts" class="view-tab" role="tab" aria-selected="false" type="button">产物管理</button>
+        <button id="tab-reverse" class="view-tab" role="tab" aria-selected="false" type="button">协作记录</button>
+      </nav>
+    </header>
+
+    <main id="workspace" hidden>
+      <section class="source-section" aria-labelledby="source-label">
+        <div class="section-heading"><h2 id="source-label"><span class="step">01</span>获取回复</h2><span class="eyebrow">AGENT → AI</span></div>
+        <div class="source-controls">
+          <div class="selector-row"><button id="source-button" class="session-button" aria-haspopup="dialog"><span class="session-symbol" data-icon="agent"></span><span class="session-copy"><span class="field-caption">来源 Agent</span><span id="source-name" class="session-name">选择会话</span></span><span data-icon="chevron"></span></button><button id="refresh-source" class="icon-button refresh-button" title="刷新来源会话" aria-label="刷新来源会话" data-icon="refresh"></button></div>
+          <div class="fetch-actions">
+            <button id="fetch-button" class="button secondary" data-action="fetch"><span data-icon="download"></span><span id="fetch-label">获取回复及文件</span></button>
+            <label class="auto-select-toggle" title="获取回复时自动勾选识别到的有效文件"><input id="auto-select-files" type="checkbox" checked><span>自动勾选</span></label>
+          </div>
+        </div>
+        <div id="source-feedback" class="source-feedback" hidden></div>
+      </section>
+
+      <section class="editor-section" aria-labelledby="editor-label">
+        <div class="editor-toolbar"><h2 id="editor-label"><span class="step">02</span>整理内容</h2><div class="editor-tools"><span id="save-state" class="save-state" title="草稿与文件选择自动保存在当前工作区；不代表已回填。保存失败时可点击重试。" aria-live="polite">已保存</span><button id="preview-toggle" class="text-button editor-action" title="预览正文排版，不会发送内容" aria-label="预览正文" aria-pressed="false"><span data-icon="eye"></span><span id="preview-label">预览</span></button><button id="clear-draft" class="text-button editor-action clear-button" title="清空正文与所有关联文件，不删除本地文件">清空</button><button id="expand-editor" class="icon-button" title="专注编辑" aria-label="专注编辑" aria-pressed="false" data-icon="expand"></button></div></div>
+        <div class="editor-surface">
+          <label class="sr-only" for="reply-editor">回复内容</label>
+          <textarea id="reply-editor" spellcheck="false" placeholder="从 Agent 获取回复，或直接在这里编写。&#10;&#10;正文中的本地文件会自动识别，勾选后随内容一同回填。"></textarea>
+          <div id="reply-preview" class="prose" hidden tabindex="0"></div>
+          <div class="editor-status"><span id="draft-origin">交接草稿</span><span id="char-count">0 字符</span></div>
+        </div>
+        <div id="origin-warning" class="inline-notice warning" hidden></div>
+      </section>
+
+      <section class="attachments-section" aria-labelledby="attachments-label">
+        <div class="section-heading"><h2 id="attachments-label"><span data-icon="paperclip"></span>关联文件 <span id="attachment-count" class="count">0</span></h2><button id="add-file-button" class="text-button"><span data-icon="plus"></span>添加文件</button></div>
+        <form id="file-form" class="file-form" hidden>
+          <label for="file-path">本地文件路径</label>
+          <div class="input-row"><input id="file-path" autocomplete="off" placeholder="粘贴完整路径，如 E:\project\report.md"><button class="button secondary" id="confirm-file" type="submit">添加</button><button class="icon-button" type="button" id="cancel-file" aria-label="取消添加" data-icon="close"></button></div>
+          <span class="subtle">支持正文识别与手动添加；文件上传前会重新校验。</span>
+        </form>
+        <div id="file-feedback" class="inline-notice" hidden role="status"></div>
+        <div id="files-toolbar" class="files-toolbar" hidden><label class="check-label"><input id="select-all" type="checkbox">全选</label><span id="file-selection-summary"></span></div>
+        <div id="file-list" class="file-list"></div>
+        <div id="files-empty" class="files-empty"><span data-icon="file"></span><div><span>正文与文件，一起交接</span><p>自动识别回复中的文件，也可手动添加。</p></div></div>
+      </section>
+    </main>
+
+    <footer id="handoff-footer" hidden>
+      <div class="section-heading"><h2><span class="step">03</span>回填到 AI</h2><span class="subtle">仅填入或回填并发送</span></div>
+      <div class="selector-row target"><button id="target-button" class="session-button" aria-haspopup="dialog"><span class="session-symbol gpt" data-icon="chat"></span><span class="session-copy"><span class="field-caption">目标 AI 对话</span><span id="target-name" class="session-name">选择 AI 对话</span></span><span data-icon="chevron"></span></button><button id="refresh-target" class="icon-button refresh-button" title="刷新 AI 对话" aria-label="刷新 AI 对话" data-icon="refresh"></button></div>
+      <div class="backfill-actions">
+        <button id="backfill-button" class="button primary"><span data-icon="upload"></span><span id="backfill-label">回填到 AI</span><span id="handoff-summary" class="button-meta"></span></button>
+        <button id="backfill-send-button" class="button secondary"><span data-icon="upload"></span><span id="backfill-send-label">回填并发送</span></button>
+      </div>
+      <p id="readiness" class="readiness">选择来源并获取回复，或直接编辑正文</p>
+      <div id="backfill-feedback" class="inline-notice" hidden role="status"></div>
+    </footer>
+    <div id="initial-state" class="initial-state"><span class="loading-ring"></span><h2>正在准备交接工作台</h2><p>读取当前工作区与已保存的草稿</p></div>
+    <section id="artifacts-view" class="artifacts-view" hidden aria-label="产物管理"></section>
+    <section id="reverse-view" class="artifacts-view collab-view" hidden aria-label="协作记录"></section>
+  </div>
+
+  <dialog id="session-dialog" class="session-dialog">
+    <div class="dialog-heading"><div><span class="eyebrow" id="session-kind">SOURCE</span><h2 id="session-title">选择来源 Agent</h2></div><button class="icon-button close-dialog" aria-label="关闭" data-icon="close"></button></div>
+    <div class="search-row"><span data-icon="search"></span><input id="session-search" type="search" placeholder="搜索会话名称…" aria-label="搜索会话"><button id="refresh-sessions" class="icon-button" title="刷新会话列表" aria-label="刷新会话列表" data-icon="refresh"></button></div>
+    <div id="session-list" class="session-list"></div>
+    <div class="dialog-footnote" id="session-footnote">仅显示当前工作区的会话</div>
+  </dialog>
+
+  <dialog id="detail-dialog" class="detail-dialog">
+    <div class="dialog-heading"><div class="detail-heading"><span class="eyebrow" id="detail-kind">FILE PREVIEW</span><h2 id="detail-title">文件预览</h2></div><button class="icon-button close-dialog" aria-label="关闭" data-icon="close"></button></div>
+    <div id="detail-content" class="detail-content"></div>
+    <div id="detail-actions" class="detail-actions" hidden></div>
+  </dialog>
+  <script type="module" src="./workbench.ts"></script>
+</body>
+</html>

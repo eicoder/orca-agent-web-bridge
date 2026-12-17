@@ -1,0 +1,20 @@
+{
+  "p03.instance.v1:identity%3Awt2%3Alocal%3Alegacy-a": {
+    "workspaceId": "identity:wt2:local:legacy-a",
+    "createdAt": 1700000000000,
+    "selectedChatGpt": { "browserPageId": "page-legacy", "url": "https://chatgpt.com/c/legacy" },
+    "selectedAgentSessionId": "session-legacy",
+    "promptDraft": "legacy prompt draft",
+    "replyDraft": "legacy reply draft",
+    "mode": "collect"
+  },
+  "p03.instance.v1:bad": {
+    "workspaceId": "identity:wt2:local:legacy-bad",
+    "selectedChatGpt": null,
+    "selectedAgentSessionId": null,
+    "promptDraft": "missing createdAt",
+    "replyDraft": "",
+    "mode": "dispatch"
+  },
+  "unrelated.key": { "ignored": true }
+}

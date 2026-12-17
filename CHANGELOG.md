@@ -1,0 +1,33 @@
+# 更新日志
+
+**Orca Agent Web Bridge（AWB）** 的所有重要变更均记录于此文件。
+
+## [1.0.0-rc.2] - 2026-12-17
+
+### 新增
+- **暗色主题 Logo**：新增 `assets/icon/agent-web-bridge-dark.svg`，保持正式品牌 Logo 的图形、比例、节点位置与渐变方向，仅提高深蓝色部分在暗色背景下的亮度；面板根据 Orca 当前主题自动切换，并支持运行时切换无需重启。
+- **中文品牌封面**：新增中文版 GitHub Social Preview（`assets/brand/social-preview.png`，1280×640），原英文封面保留为 `assets/brand/social-preview.en.png`。
+- **MIT 开源许可证**：根目录新增标准 `LICENSE`（`Copyright (c) 2026 eicoder`），Manifest 增加 `license: "MIT"`，发布包同步包含许可证；新增 `SECURITY.md` 说明安全边界与漏洞报告方式。
+- **实战使用示例**：新增 `docs/zh-CN/examples.md` 与 `docs/en/examples.md`，覆盖手动交接、AI 网页设计与代码实现、AI 生图与项目资源、文档与文件生成、代码审查、ChatGPT 主动请求调查、多轮自主协作 7 个场景。
+- **命令面板与快捷键说明**：补充 Orca 命令面板的实际调用方式、8 条快捷命令逐条说明，以及用户自定义快捷键的官方配置方式。
+
+### 变更
+- **仓库与分发结构规范化**：仓库根目录即为可直接由 Orca 通过 Git URL 安装的插件目录（含 `orca-plugin.json`），源码位于 `src/`；`scripts/build-release.mjs` 继续生成干净的独立发布包 `dist/orca-agent-web-bridge/`，仅维护一套业务源码。
+- **中英文 README 重构**：按产品介绍、核心价值、功能、截图、安装、快速开始、示例、协作原理、MCP 工具、快捷命令、安全、兼容性、常见问题、更新卸载与许可证重新组织，突出产品价值与快速上手。
+- **文档同步**：安装、使用、安全、常见问题文档同步更新至最新候选版与真实远端安装方式。
+
+### 修复
+- **内联 Data URL 产物下载**：修复产物记录的下载地址为 `data:image/...` 时被误送入 HTTPS 直连校验并返回 `url_not_allowed` 的问题；改为跳过直连校验并由页面辅助流程执行安全解码与校验。
+- 测试夹具改为在运行时创建跨平台目录链接，移除对特定开发机绝对路径的依赖。
+
+## [1.0.0-rc.1] - 2026-12-17
+
+### 新增
+- **交接工作台**：支持从 Orca 内置 Chat Agent 读取最新回复、自动识别正文中的本地文件、人工确认工作区外文件、预览正文及一键回填或回填并发送至 ChatGPT。
+- **正式品牌标识**：接入正式矢量 Logo（`assets/icon/agent-web-bridge.svg`）至插件面板左上角、中英文文档及 GitHub Social Preview。
+- **产物管理（紧凑文件管理器）**：按规范化 ChatGPT 会话 URL 分组记录网页生成的图片与可下载文件，排除用户上传图片误识别；支持图片预览（含本地直读、HTTPS/Cookie 鉴权、Blob 与合法 Data URL）、原图/预览图诚实标注、后台并发下载队列（工作区与目标目录隔离、网页串行锁保护）、单条及批量下载、失效链接重获、来源网页直达、安全类型允许列表打开本地文件、打开下载目录与系统原生目录选择（Windows 已实测），以及业务层错误信息脱敏清洗。
+- **MCP 接入与 Skill 管理**：通过 Orca 官方 `contributes.mcpServers` 自动注册 `agent-web-bridge`（`get_capabilities`、`list_sessions`、`ask_web`、`complete_task`、`list_artifacts`、`download_artifact`）；设置弹窗内置用户级/项目级 `agent-web-bridge` Skill 检测、安装、更新与卸载。
+- **双向 AI 协作**：支持 Agent 主动调用 ChatGPT 并在多轮 `requires_action` 中补充本地只读调查（无需开启 Web 监听），以及 ChatGPT 主动请求本地 Agent 的人工确认模式（`confirm_only`）。
+- **安全与权限控制**：未授权工作区默认禁止对外发送（`deny_all`），仅用户可通过设置修改；自动检测常见敏感凭据；严格工作区路径与符号链接隔离；会话互斥锁与 16 分钟租约隔离；待确认请求 15 分钟自动过期；插件重启自动中止未完成任务。
+- **8 条 Orca 快捷命令**：统一 `Agent Web Bridge:` 前缀，支持直达各视图、开始/结束协作、停止单个任务与查看协作状态。
+- **统一设置与环境检查**：右上角齿轮统一收口对外授权、默认 Agent/模型、默认下载目录（`<工作区>/agent-web-bridge-artifacts`）、高级参数与 ChatGPT/MCP/Skill 实时环境检查。

@@ -1,0 +1,39 @@
+# Orca dev & generated caches
+.orca/
+node_modules/
+
+# Build & release output
+dist/
+
+# Local artifacts & temporary files
+agent-web-bridge-artifacts/
+ai-bridge-artifacts/
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Development-only working files (not part of the published repository)
+.research/
+P[0-9]*
+V0.*
+UI-UX-*.md
+multi-platform-research.md
+p0*-screenshots/
+p07-screenshots/
+v01-test-output/
+v015-panel-*.png
+plugin/
+plugin-p03/
+security-fixtures/
+test-files/
+demo-site/
+
+# Runtime-created test fixture link
+test-fixtures/workspace/escape-junction

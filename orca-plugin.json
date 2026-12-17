@@ -1,0 +1,117 @@
+{
+  "manifestVersion": 2,
+  "id": "agent-bridge",
+  "name": "Agent Web Bridge",
+  "version": "1.0.0-rc.2",
+  "description": "Orca 第三方双向 AI 协作插件：交接工作台、ChatGPT 产物管理、MCP 接入与安全可控的双向协作。",
+  "repository": "https://github.com/eicoder/orca-agent-web-bridge",
+  "license": "MIT",
+  "author": {
+    "name": "eicoder"
+  },
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "agent-bridge",
+        "title": "Agent Web Bridge",
+        "icon": "agent",
+        "entry": "src/workbench.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "agent.status.changed"
+      }
+    ],
+    "commands": [
+      {
+        "id": "open-panel",
+        "title": "Agent Web Bridge: 打开面板",
+        "when": "global"
+      },
+      {
+        "id": "open-artifacts",
+        "title": "Agent Web Bridge: 打开产物管理",
+        "when": "global"
+      },
+      {
+        "id": "open-collab",
+        "title": "Agent Web Bridge: 打开协作记录",
+        "when": "global"
+      },
+      {
+        "id": "open-settings",
+        "title": "Agent Web Bridge: 打开设置",
+        "when": "global"
+      },
+      {
+        "id": "start-collab",
+        "title": "Agent Web Bridge: 开始协作",
+        "when": "global"
+      },
+      {
+        "id": "end-collab",
+        "title": "Agent Web Bridge: 结束协作",
+        "when": "global"
+      },
+      {
+        "id": "stop-task",
+        "title": "Agent Web Bridge: 停止当前任务",
+        "when": "global"
+      },
+      {
+        "id": "collab-status",
+        "title": "Agent Web Bridge: 查看协作状态",
+        "when": "global"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "ai-bridge",
+        "text": "Agent Web Bridge",
+        "icon": "agent",
+        "tooltip": "打开 Agent Web Bridge 面板",
+        "command": "open-panel"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "open-panel",
+        "key": "Mod+Alt+Shift+B",
+        "when": "global"
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "agent-web-bridge",
+        "command": "node",
+        "args": [
+          "-e",
+          "const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),url=require('node:url');const k=String(process.env.ORCA_RUNTIME_ID||'local').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,64)||'local';const p=process.env.AI_BRIDGE_MCP_DESCRIPTOR||path.join(os.homedir(),'.orca-agent-bridge','mcp-rpc-'+k+'.json');const d=JSON.parse(fs.readFileSync(p,'utf8'));import(url.pathToFileURL(d.mcpServerPath).href);"
+        ]
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
