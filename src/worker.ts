@@ -1,6 +1,6 @@
 // AI Bridge V0.1 trusted worker: workspace-scoped GPT <-> Agent handoff.
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { OpenPanelResult, WorkspaceContext, WorkspaceEventInfo } from './protocol.ts'
+import type { OpenPanelResult, WorkspaceContext, WorkspaceContextResult, WorkspaceEventInfo } from './protocol.ts'
 import {
   errorInfo,
   invalidParams,
@@ -77,6 +77,7 @@ import {
 } from './lib/collab/store.ts'
 import { listReverseBindings, listReverseTasks } from './lib/reverse/store.ts'
 import { checkEnvironmentHealth, getSkillStatus, installOrUpdateSkill, uninstallSkill } from './lib/skill-manager.ts'
+import { ensureWorkspaceAliases, resetWorkspaceAliasCache } from './lib/workspace-alias.ts'
 import { resetSessionLocksForTest } from './lib/session-lock.ts'
 import {
   authorizeFile,
@@ -121,6 +122,20 @@ async function openBridgePanel(): Promise<OpenPanelResult> {
   return jsonSafe(result)
 }
 
+async function activeWorkspaceContext(orca: OrcaWorkerApi): Promise<WorkspaceContextResult> {
+  const result = await workspaceContext(orca)
+  if (result.workspaceId) {
+    await ensureWorkspaceAliases(orca, result.workspaceId).catch(() => undefined)
+  }
+  return result
+}
+
+async function ensureWorkspaceAliasesForInput(orca: OrcaWorkerApi, input: unknown): Promise<void> {
+  const wsId = input && typeof input === 'object' ? (input as Record<string, unknown>).workspaceId : undefined
+  if (typeof wsId !== 'string' || !wsId.trim()) return
+  await ensureWorkspaceAliases(orca, wsId.trim()).catch(() => undefined)
+}
+
 function parseContext(raw: unknown): WorkspaceContext | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
@@ -151,6 +166,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   resetReverseStoreQueueForTest()
   resetReverseServiceForTest()
   resetCollabStoreForTest()
+  resetWorkspaceAliasCache()
 
   // Restart safety: never auto-rerun unfinished P06 reverse tasks after plugin restart
   void markUnfinishedReverseTasksOnRestart(orca)
@@ -160,22 +176,28 @@ export default function activate(orca: OrcaWorkerApi): void {
     .catch(() => undefined)
   void markUnfinishedCollabRecordsOnRestart(orca).catch(() => undefined)
 
-  orca.panels.handle('bridge.workspace.context', async () => workspaceContext(orca))
+  orca.panels.handle('bridge.workspace.context', async () => activeWorkspaceContext(orca))
   orca.panels.handle('bridge.workspace.list', async () => workspaceListResult(orca))
   orca.panels.handle('bridge.workspace.eventInfo', async (): Promise<WorkspaceEventInfo> => workspaceEventInfo())
   orca.panels.handle('bridge.migration.status', async () => migrationStatus(orca))
 
-  orca.panels.handle('bridge.scope.targets', async (input) => scopeTargets(orca, input))
+  orca.panels.handle('bridge.scope.targets', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
+    return scopeTargets(orca, input)
+  })
 
   orca.panels.handle('bridge.instance.get', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     await ensureMigration(orca)
     return instanceGet(orca, input)
   })
   orca.panels.handle('bridge.instance.create', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     await ensureMigration(orca)
     return instanceCreate(orca, input)
   })
   orca.panels.handle('bridge.instance.update', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     await ensureMigration(orca)
     return instanceUpdate(orca, input)
   })
@@ -236,11 +258,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.awp.run', async (input) => runAwpTask(artifactCtx, input))
   orca.panels.handle('bridge.capabilities.get', async (input) => getCapabilities(artifactCtx, input))
   orca.panels.handle('bridge.policy.getOutbound', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     const wsId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
     return getWorkspaceOutboundPolicy(orca, wsId)
   })
-  orca.panels.handle('bridge.policy.setOutbound', async (input) => setWorkspaceOutboundPolicy(orca, input))
+  orca.panels.handle('bridge.policy.setOutbound', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
+    return setWorkspaceOutboundPolicy(orca, input)
+  })
   orca.panels.handle('bridge.reverse.getStatus', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     const wsId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
     await expireStalePendingConfirmations(orca, wsId || undefined).catch(() => undefined)
     return getReverseStatus(orca, wsId)
@@ -261,6 +288,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.reverse.stop', async (input) => stopReverseCollaboration(orca, input ?? {}))
 
   orca.panels.handle('bridge.collab.list', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     const wsId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
     await expireStalePendingConfirmations(orca, wsId || undefined).catch(() => undefined)
     const [records, tasks, bindings, policy] = await Promise.all([
@@ -283,10 +311,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     return clearFinishedCollabRecords(orca, wsId)
   })
   orca.panels.handle('bridge.settings.get', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     const wsId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
     return getBridgeSettings(orca, wsId)
   })
   orca.panels.handle('bridge.settings.update', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
     const res = await updateBridgeSettings(orca, input)
     if (input && 'downloadDir' in input) {
       orca.panels.post('bridge.ui.downloadDirChanged', {
@@ -336,7 +366,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.commands.register('open-settings', async () => openAndNavigate('settings', '设置与工作区'))
 
   orca.commands.register('start-collab', async () => {
-    const ctx = await workspaceContext(orca)
+    const ctx = await activeWorkspaceContext(orca)
     const wsId = ctx.workspaceId
     if (!wsId) return '请先打开一个目标工作区，再执行「开始协作」。'
     const policy = await getWorkspaceOutboundPolicy(orca, wsId)
@@ -390,7 +420,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.commands.register('end-collab', async () => {
-    const ctx = await workspaceContext(orca)
+    const ctx = await activeWorkspaceContext(orca)
     const wsId = ctx.workspaceId
     if (!wsId) return '请先打开目标工作区。'
     const bindings = (await listReverseBindings(orca, wsId)).filter((b) => b.enabled)
@@ -404,7 +434,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.commands.register('stop-task', async () => {
-    const ctx = await workspaceContext(orca)
+    const ctx = await activeWorkspaceContext(orca)
     const wsId = ctx.workspaceId
     if (!wsId) return '请先打开目标工作区。'
     const res = await stopSingleReverseTask(orca, { workspaceId: wsId })
@@ -415,7 +445,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.commands.register('collab-status', async () => {
-    const ctx = await workspaceContext(orca)
+    const ctx = await activeWorkspaceContext(orca)
     const wsId = ctx.workspaceId
     if (!wsId) return '当前未连接活动工作区。'
     await expireStalePendingConfirmations(orca, wsId).catch(() => undefined)

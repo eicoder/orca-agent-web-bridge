@@ -898,3 +898,156 @@ test('workspace.changed and agent.status.changed events are logged and workspace
 
 // Keep projectDir referenced for fixture documentation and platform sanity.
 void projectDir
+
+test('P07.3B.1 restores workbench and workspace-scoped data across Orca workspace ID format changes', async () => {
+  const legacyId = 'repo-legacy::E:/project/a'
+  const currentId = 'identity:wt2:local:new-instance'
+  const otherLegacyId = 'repo-other::E:/project/other'
+  const legacyInstance: WorkspaceInstance = {
+    schemaVersion: 1,
+    workspaceId: legacyId,
+    createdAt: 100,
+    selectedChatGpt: { browserPageId: 'page-legacy', url: 'https://chatgpt.com/c/legacy' },
+    selectedAgentSessionId: 'agent-legacy',
+    promptDraft: 'legacy prompt',
+    replyDraft: 'legacy draft must survive migration',
+    mode: 'collect',
+    autoSelectFiles: true,
+    attachments: [
+      {
+        path: 'E:/project/a/report.md',
+        realPath: 'E:\project\a\report.md',
+        name: 'report.md',
+        size: 12,
+        mtimeMs: 1,
+        outsideWorkspace: false,
+        confirmedOutside: false,
+        fileType: 'markdown',
+        addedAt: 1
+      }
+    ],
+    lastDispatch: null,
+    lastBackfill: null
+  }
+  const otherInstance: WorkspaceInstance = {
+    ...legacyInstance,
+    workspaceId: otherLegacyId,
+    replyDraft: 'other workspace draft'
+  }
+  const legacySettingsKey = `bridge.settings.v1:${encodeURIComponent(legacyId)}`
+  const legacyPolicyKey = `bridge.policy.v1:outbound:${encodeURIComponent(legacyId)}`
+  const storage: Record<string, unknown> = {
+    ...migrationDoneStorage(),
+    [instanceKey(legacyId)]: legacyInstance,
+    [instanceKey(otherLegacyId)]: otherInstance,
+    [legacySettingsKey]: {
+      schemaVersion: 1,
+      workspaceId: legacyId,
+      defaultAgentId: 'claude',
+      defaultModel: 'legacy-model',
+      maxReverseRounds: 4,
+      collabTimeoutMinutes: 12,
+      updatedAt: 10
+    },
+    [legacyPolicyKey]: {
+      schemaVersion: 1,
+      workspaceId: legacyId,
+      mode: 'text_only',
+      maxOutboundChars: 12000,
+      redactCheck: true,
+      updatedAt: 11
+    },
+    'bridge.collab.v1:records': [{ id: 'legacy-record', workspaceId: legacyId, status: 'completed', steps: [] }],
+    'bridge.reverse.v1:bindings': [
+      {
+        schemaVersion: 1,
+        workspaceId: legacyId,
+        sessionUrl: 'https://chatgpt.com/c/legacy',
+        browserPageId: 'page-legacy',
+        targetAgentId: 'claude',
+        enabled: false,
+        executionMode: 'confirm_only',
+        maxRounds: 3,
+        baselineTurnKeys: [],
+        createdAt: 1,
+        updatedAt: 2
+      }
+    ],
+    'bridge.reverse.v1:tasks': [
+      {
+        agentRequestId: 'req-legacy',
+        parentRequestId: 'parent-legacy',
+        scene: 'A',
+        workspaceId: legacyId,
+        sessionUrl: 'https://chatgpt.com/c/legacy',
+        browserPageId: 'page-legacy',
+        type: 'inspect_structure',
+        task: 'inspect',
+        contextNeeded: [],
+        expectedFormat: 'markdown',
+        constraints: [],
+        status: 'completed',
+        round: 1,
+        maxRounds: 3,
+        createdAt: 1,
+        updatedAt: 2
+      }
+    ]
+  }
+  const host = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    storage: storage as never,
+    results: {
+      'workspace.list': {
+        workspaces: [
+          {
+            id: currentId,
+            kind: 'worktree',
+            name: 'Workspace A',
+            project: 'project-a',
+            projectId: 'repo:repo-legacy',
+            path: 'E:/project/a',
+            branch: 'main',
+            hostId: 'local'
+          }
+        ],
+        truncated: false
+      },
+      'workspace.readContext': {
+        workspaceId: currentId,
+        branch: 'main',
+        displayName: 'Workspace A',
+        terminals: []
+      }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const ctx = await worker.request('bridge.workspace.context')
+  assert.equal(ctx.workspaceId, currentId)
+
+  // Restored workbench keeps draft, attachments and saved selections under the canonical ID.
+  const got = await worker.request('bridge.instance.get', { workspaceId: currentId })
+  assert.equal(got.instance?.workspaceId, currentId)
+  assert.equal(got.instance?.replyDraft, 'legacy draft must survive migration')
+  assert.equal(got.instance?.selectedAgentSessionId, 'agent-legacy')
+  assert.equal(got.instance?.selectedChatGpt?.browserPageId, 'page-legacy')
+  assert.equal(got.instance?.attachments.length, 1)
+  assert.equal(got.instance?.mode, 'collect')
+
+  const data = host.data().storage as Record<string, any>
+  // Copy-forward migration: legacy keys remain intact for rollback.
+  assert.equal(data[instanceKey(legacyId)].replyDraft, legacyInstance.replyDraft)
+  assert.equal(data[instanceKey(otherLegacyId)].workspaceId, otherLegacyId)
+  assert.equal(data[instanceKey(currentId)].workspaceId, currentId)
+  assert.equal(data[`bridge.settings.v1:${encodeURIComponent(currentId)}`].defaultModel, 'legacy-model')
+  assert.equal(data[`bridge.settings.v1:${encodeURIComponent(currentId)}`].workspaceId, currentId)
+  assert.equal(data[`bridge.policy.v1:outbound:${encodeURIComponent(currentId)}`].mode, 'text_only')
+  assert.equal(data[`bridge.policy.v1:outbound:${encodeURIComponent(currentId)}`].workspaceId, currentId)
+  assert.equal(data['bridge.collab.v1:records'][0].workspaceId, currentId)
+  assert.equal(data['bridge.reverse.v1:bindings'][0].workspaceId, currentId)
+  assert.equal(data['bridge.reverse.v1:tasks'][0].workspaceId, currentId)
+  // Other workspace records are not touched.
+  assert.equal(data['bridge.collab.v1:records'].length, 1)
+  assert.equal(data[instanceKey(otherLegacyId)].replyDraft, 'other workspace draft')
+  await worker.deactivate()
+})

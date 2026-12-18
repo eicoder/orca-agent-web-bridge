@@ -63,6 +63,10 @@ let pendingLocalCancel = false
 let progressTimer: ReturnType<typeof setTimeout> | undefined
 let filesBusy = false
 let refreshing = false
+let globalRefreshing = false
+let globalRefreshSeq = 0
+let globalFeedbackTimer: ReturnType<typeof setTimeout> | undefined
+let focusRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let source: { id: string; title: string; edited: boolean } | null = null
 let picker: 'agent' | 'gpt' = 'agent'
 let saveTimer: ReturnType<typeof setTimeout> | undefined
@@ -178,6 +182,7 @@ function syncViewVisibility() {
   }
 }
 function render() {
+  renderRefreshButtons()
   if (!instance) { syncViewVisibility(); return }
   const agent = selectedAgent(), tab = selectedTab()
   const valid = scope?.ok === true
@@ -196,7 +201,6 @@ function render() {
   $('target-button').title = tab ? `${tab.label}\n${tab.url}` : '选择当前工作区内的 AI 对话'
   $<HTMLButtonElement>('source-button').disabled = Boolean(busy)
   $<HTMLButtonElement>('target-button').disabled = Boolean(busy)
-  renderRefreshButtons()
   $<HTMLButtonElement>('fetch-button').disabled = Boolean(busy) || !agent || !valid
   $('fetch-label').textContent = busy === 'fetch' ? '正在获取…' : '获取回复及文件'
   const autoSelect = $<HTMLInputElement>('auto-select-files')
@@ -292,42 +296,152 @@ function markdown(text: string): string {
 }
 function renderPreview() { $('reply-preview').innerHTML = instance?.replyDraft ? markdown(instance.replyDraft) : '<p class="subtle">暂无正文可预览</p>' }
 
+function currentWorkspaceId(): string {
+  return instance?.workspaceId || context?.workspaceId || ''
+}
+function sanitizeRefreshError(error: unknown): string {
+  let text = errorText(error)
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer <已脱敏>')
+    .replace(/(?:[A-Za-z]:\\|\/Users\/|\/home\/)[^\s"'`,;)]+/g, '<本地路径>')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (text.length > 160) text = `${text.slice(0, 157)}…`
+  return text || '未知错误'
+}
+function hideGlobalFeedback() {
+  clearTimeout(globalFeedbackTimer)
+  globalFeedbackTimer = undefined
+  const el = document.getElementById('global-refresh-feedback')
+  if (el) { el.hidden = true; el.textContent = ''; el.className = 'global-refresh-feedback' }
+}
+function showGlobalFeedback(text: string, tone: 'success' | 'warning' | 'error' = 'success', durationMs = 2600) {
+  const el = document.getElementById('global-refresh-feedback')
+  if (!el) return
+  clearTimeout(globalFeedbackTimer)
+  el.hidden = false
+  el.textContent = text
+  el.className = `global-refresh-feedback ${tone}`
+  globalFeedbackTimer = setTimeout(() => { if (el.textContent === text) hideGlobalFeedback() }, durationMs)
+}
 function renderRefreshButtons() {
+  const refreshBusy = refreshing || globalRefreshing
   for (const id of ['refresh-source', 'refresh-target', 'refresh-sessions']) {
-    $<HTMLButtonElement>(id).disabled = refreshing || Boolean(busy) || !instance
-    $(id).classList.toggle('is-refreshing', refreshing)
-    $(id).setAttribute('aria-busy', String(refreshing))
+    const el = document.getElementById(id) as HTMLButtonElement | null
+    if (!el) continue
+    el.disabled = refreshBusy || Boolean(busy) || !instance
+    const innerSpin = refreshing && !globalRefreshing
+    el.classList.toggle('is-refreshing', innerSpin)
+    el.setAttribute('aria-busy', String(innerSpin))
+  }
+  const globalBtn = document.getElementById('refresh-all-button') as HTMLButtonElement | null
+  if (globalBtn) {
+    globalBtn.disabled = globalRefreshing || refreshing
+    globalBtn.classList.toggle('is-refreshing', globalRefreshing)
+    globalBtn.setAttribute('aria-busy', String(globalRefreshing))
+    globalBtn.title = globalRefreshing ? '正在刷新会话与状态' : '刷新会话与状态'
   }
 }
-async function refreshScope(light = true) {
-  if (!instance || refreshing || busy) return
-  refreshing = true
-  const t = ticket(), seq = ++scopeSeq
+interface ScopeRefreshOutcome { ok: boolean; cancelled?: boolean; skipped?: boolean; error?: string }
+async function refreshScope(light = true, options: { lockHeld?: boolean } = {}): Promise<ScopeRefreshOutcome> {
+  if (!options.lockHeld) {
+    if (refreshing) return { ok: false, skipped: true }
+    refreshing = true
+  }
+  const seq = ++scopeSeq
+  const epochAtStart = epoch
+  const wsId = currentWorkspaceId()
   renderRefreshButtons()
   try {
-    const result = await request<ScopeResult>('bridge.scope.targets', { workspaceId: t.id, light }, 45000)
-    if (!current(t) || seq !== scopeSeq) return
+    if (!wsId) throw new Error('当前未连接工作区')
+    const result = await request<ScopeResult>('bridge.scope.targets', { workspaceId: wsId, light }, 45000)
+    if (destroyed || seq !== scopeSeq || epoch !== epochAtStart || currentWorkspaceId() !== wsId) {
+      return { ok: false, cancelled: true }
+    }
     if (!result.ok) throw new Error(result.message || '无法读取当前工作区的会话')
     scope = result
     // Match the old panel's single-candidate defaults; keep stale saved selections visible.
-    const defaults: InstanceUpdatePatch = {}
-    if (!instance!.selectedAgentSessionId && agents().length === 1) defaults.selectedAgentSessionId = agents()[0].orcaSessionId
-    if (!instance!.selectedChatGpt && aiTabs().length === 1) {
-      const tab = aiTabs()[0]
-      defaults.selectedChatGpt = { browserPageId: tab.browserPageId, url: tab.url }
+    if (instance) {
+      const defaults: InstanceUpdatePatch = {}
+      if (!instance.selectedAgentSessionId && agents().length === 1) defaults.selectedAgentSessionId = agents()[0].orcaSessionId
+      if (!instance.selectedChatGpt && aiTabs().length === 1) {
+        const tab = aiTabs()[0]
+        defaults.selectedChatGpt = { browserPageId: tab.browserPageId, url: tab.url }
+      }
+      if (Object.keys(defaults).length) patch(defaults)
     }
-    if (Object.keys(defaults).length) patch(defaults)
     notice('source-feedback', result.cliAgentsError || result.tabsError || '')
     render()
     if (dialog('session-dialog').open) renderSessions()
     void artifactsView.onTabsUpdated()
+    if (reverseView) void reverseView.onTabsUpdated()
+    return { ok: true }
   } catch (error) {
-    if (current(t)) {
-      notice('source-feedback', `会话列表更新失败：${errorText(error)}。可在选择器中刷新重试。`)
-      if (dialog('session-dialog').open) $('session-footnote').textContent = errorText(error)
+    if (!destroyed && seq === scopeSeq && epoch === epochAtStart && currentWorkspaceId() === wsId) {
+      const message = sanitizeRefreshError(error)
+      notice('source-feedback', `会话列表更新失败：${message}。可在选择器中刷新重试。`)
+      if (dialog('session-dialog').open) $('session-footnote').textContent = message
+      return { ok: false, error: message }
+    }
+    return { ok: false, cancelled: true }
+  } finally {
+    if (!options.lockHeld && seq === scopeSeq) {
+      refreshing = false
+      renderRefreshButtons()
+    }
+  }
+}
+async function refreshAll() {
+  clearTimeout(focusRefreshTimer)
+  focusRefreshTimer = undefined
+  if (globalRefreshing || refreshing) return
+  const runId = ++globalRefreshSeq
+  globalRefreshing = true
+  refreshing = true
+  hideGlobalFeedback()
+  renderRefreshButtons()
+  try {
+    // Persist pending draft edits before replaying workspace state; never discard on failure.
+    if (instance && !busy) await flushSave()
+    if (destroyed || runId !== globalRefreshSeq) return
+    // Re-confirm the focused workspace and restore its workbench instance when needed.
+    await loadWorkspace({ skipScopeRefresh: true, preserveRefreshLock: true })
+    if (destroyed || runId !== globalRefreshSeq) return
+    const wsId = currentWorkspaceId()
+    if (!wsId) {
+      showGlobalFeedback('刷新失败：当前未连接工作区。', 'error', 3600)
+      return
+    }
+    // Fresh mapping + fresh Agent/ChatGPT session lists, updating handoff and active views.
+    const outcome = await refreshScope(false, { lockHeld: true })
+    if (destroyed || runId !== globalRefreshSeq) return
+    if (outcome.cancelled) return
+    if (!outcome.ok) {
+      showGlobalFeedback(`刷新失败：${sanitizeRefreshError(outcome.error || '无法读取当前工作区的会话')}`, 'error', 3600)
+      return
+    }
+    const staleAgent = Boolean(instance?.selectedAgentSessionId) && !selectedAgent()
+    const staleChat = Boolean(instance?.selectedChatGpt) && !selectedTab()
+    const partialError = scope?.cliAgentsError || scope?.tabsError || ''
+    if (staleAgent || staleChat) {
+      const parts: string[] = []
+      if (staleAgent) parts.push('原选择的 Agent 会话已失效')
+      if (staleChat) parts.push('原选择的 AI 对话已失效')
+      showGlobalFeedback(`${parts.join('，')}，请重新选择；草稿与附件已保留。`, 'warning', 4200)
+    } else if (partialError) {
+      showGlobalFeedback(`已刷新，但部分会话读取失败：${sanitizeRefreshError(partialError)}`, 'warning', 3600)
+    } else {
+      showGlobalFeedback(`已刷新：${agents().length} 个 Agent 会话，${aiTabs().length} 个 AI 对话`, 'success', 2400)
+    }
+  } catch (error) {
+    if (runId === globalRefreshSeq && !destroyed) {
+      showGlobalFeedback(`刷新失败：${sanitizeRefreshError(error)}`, 'error', 3600)
     }
   } finally {
-    if (current(t)) { refreshing = false; renderRefreshButtons() }
+    if (runId === globalRefreshSeq) {
+      globalRefreshing = false
+      refreshing = false
+      renderRefreshButtons()
+    }
   }
 }
 function openPicker(kind: 'agent' | 'gpt') {
@@ -592,7 +706,7 @@ async function backfill(sendAfter = false) {
   finally { if (current(t)) { resetBackfillOperationState(); busy = ''; backfillSendRequested = false; render() } }
 }
 
-async function loadWorkspace() {
+async function loadWorkspace(options: { skipScopeRefresh?: boolean; preserveRefreshLock?: boolean } = {}) {
   const seq = ++contextSeq
   try {
     const result = await request<WorkspaceContextResult>('bridge.workspace.context')
@@ -605,7 +719,13 @@ async function loadWorkspace() {
     epoch++; scopeSeq++; extractSeq++; draftRevision++
     context = result.context; instance = null; scope = null; candidates = []; source = null
     resetBackfillOperationState()
-    busy = ''; backfillSendRequested = false; filesBusy = false; refreshing = false; pendingPatch = {}; saveError = false
+    busy = ''; backfillSendRequested = false; filesBusy = false; pendingPatch = {}; saveError = false
+    if (!options.preserveRefreshLock) {
+      refreshing = false
+      globalRefreshing = false
+      globalRefreshSeq++
+      hideGlobalFeedback()
+    }
     clearTimeout(extractTimer)
     for (const id of ['session-dialog', 'detail-dialog']) if (dialog(id).open) dialog(id).close()
     for (const id of ['source-feedback', 'file-feedback', 'backfill-feedback', 'origin-warning']) notice(id)
@@ -615,18 +735,19 @@ async function loadWorkspace() {
     $('app').classList.remove('focus-editor')
     syncViewVisibility()
     const id = context?.workspaceId
-    if (!id) { initialState('请先打开工作区', 'Agent Web Bridge 只访问当前工作区的 Agent、AI 对话与草稿。'); return }
+    if (!id) { renderRefreshButtons(); initialState('请先打开工作区', 'Agent Web Bridge 只访问当前工作区的 Agent、AI 对话与草稿。'); return }
     const e = epoch
     const res = await request<InstanceGetResult>('bridge.instance.get', { workspaceId: id })
     if (destroyed || e !== epoch) return
     instance = res.instance
     if (!instance) {
+      renderRefreshButtons()
       initialState('建立你的第一份交接', '获取 Agent 的最新回复，整理正文与文件，再回填到 AI 对话。', '创建交接工作台', () => void createWorkspaceInstance(id, e))
       return
     }
     const cached = unsavedDrafts.get(id)
     if (cached) { instance = { ...instance, ...cached }; pendingPatch = { ...cached } }
-    await finishLoad()
+    await finishLoad(options.skipScopeRefresh === true)
     if (cached && e === epoch) void flushSave()
   } catch (error) {
     if (seq === contextSeq) {
@@ -650,13 +771,13 @@ async function createWorkspaceInstance(id: string, e: number) {
     instance = res.instance; await finishLoad()
   } catch (error) { if (e === epoch) initialState('创建失败', errorText(error), '重试', () => void createWorkspaceInstance(id, e)) }
 }
-async function finishLoad() {
+async function finishLoad(skipScopeRefresh = false) {
   if (!instance) return
   candidates = instance.attachments.map(attachmentCandidate)
   $('save-state').textContent = '已保存'; $('save-state').classList.remove('error')
   $('save-state').title = saveHelp
   render()
-  await refreshScope(false)
+  if (!skipScopeRefresh) await refreshScope(false)
 }
 async function openSettingsDialog() {
   const wsId = context?.workspaceId || instance?.workspaceId || ''
@@ -1082,6 +1203,7 @@ async function openSettingsDialog() {
 $('source-button').onclick = () => openPicker('agent')
 $('target-button').onclick = () => openPicker('gpt')
 $('session-search').oninput = renderSessions
+$('refresh-all-button').onclick = () => void refreshAll()
 $('refresh-sessions').onclick = () => void refreshScope()
 $('refresh-source').onclick = () => void refreshScope(false)
 $('refresh-target').onclick = () => void refreshScope(false)
@@ -1158,20 +1280,7 @@ const artifactsView = createArtifactsView($('artifacts-view'), {
   request,
   getWorkspaceId: () => context?.workspaceId || instance?.workspaceId || undefined,
   getChatGptTabs: () => aiTabs(),
-  refreshScope: async () => {
-    if (instance) {
-      await refreshScope(false)
-      return
-    }
-    const wsId = context?.workspaceId
-    if (!wsId) return
-    try {
-      const result = await request<ScopeResult>('bridge.scope.targets', { workspaceId: wsId, light: false }, 35000)
-      if (result.ok) scope = result
-    } catch {
-      // ignore when workspace has no handoff instance yet
-    }
-  },
+  refreshScope: async () => { await refreshScope(false) },
   showDetail: (title, kind, html, actions) => {
     showDetail(title, kind, html)
     if (actions && actions.length > 0) {
@@ -1196,20 +1305,7 @@ const reverseView = document.getElementById('reverse-view')
       getWorkspaceName: () => context?.displayName || scope?.workspace?.name || '当前工作区',
       getChatGptTabs: () => aiTabs(),
       openSettings: () => void openSettingsDialog(),
-      refreshScope: async () => {
-        if (instance) {
-          await refreshScope(false)
-          return
-        }
-        const wsId = context?.workspaceId
-        if (!wsId) return
-        try {
-          const result = await request<ScopeResult>('bridge.scope.targets', { workspaceId: wsId, light: false }, 35000)
-          if (result.ok) scope = result
-        } catch {
-          // ignore
-        }
-      }
+      refreshScope: async () => { await refreshScope(false) }
     })
   : null
 $('tab-handoff').onclick = () => {
@@ -1236,7 +1332,15 @@ if (tabReverseEl && reverseView) {
     void reverseView.activate()
   }
 }
-window.addEventListener('focus', () => { void loadWorkspace(); if (!busy) void refreshScope() })
+window.addEventListener('focus', () => {
+  void loadWorkspace()
+  // Debounce automatic focus refresh so clicking the manual refresh button (which focuses the frame first)
+  // never collides with an in-flight automatic refresh; the manual click cancels this pending timer.
+  clearTimeout(focusRefreshTimer)
+  focusRefreshTimer = setTimeout(() => {
+    if (!destroyed && !busy && !globalRefreshing && !refreshing) void refreshScope()
+  }, 350)
+})
 window.addEventListener('pagehide', () => { void flushSave() })
 disposables.push(orca.on('workspace.changed', () => { void loadWorkspace(); void artifactsView.onWorkspaceChanged(); void reverseView?.onWorkspaceChanged() }))
 disposables.push(orca.on('theme', (theme) => {

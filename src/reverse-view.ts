@@ -29,6 +29,7 @@ export interface ReverseViewController {
   activate(): Promise<void>
   deactivate(): void
   onWorkspaceChanged(): Promise<void>
+  onTabsUpdated(): Promise<void>
 }
 
 const esc = (v: unknown) =>
@@ -594,6 +595,9 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
     },
     async onWorkspaceChanged() {
       selectedSessionUrl = ''
+      if (active) await loadAll(true)
+    },
+    async onTabsUpdated() {
       if (active) await loadAll(true)
     }
   }

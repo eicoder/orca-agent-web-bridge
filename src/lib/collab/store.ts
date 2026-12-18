@@ -208,6 +208,42 @@ export async function markUnfinishedCollabRecordsOnRestart(orca: OrcaWorkerApi):
   })
 }
 
+// Non-destructive copy-forward for workspace ID changes (legacy path-based ID -> identity ID).
+export async function migrateWorkspaceSettingsAlias(
+  orca: OrcaWorkerApi,
+  fromWorkspaceId: string,
+  toWorkspaceId: string
+): Promise<boolean> {
+  if (!fromWorkspaceId || !toWorkspaceId || fromWorkspaceId === toWorkspaceId) return false
+  const targetKey = settingsKey(toWorkspaceId)
+  const existing = await orca.storage.get(targetKey)
+  if (existing && typeof existing === 'object') return false
+  const legacy = await orca.storage.get(settingsKey(fromWorkspaceId))
+  if (!legacy || typeof legacy !== 'object') return false
+  await orca.storage.set(targetKey, asJson({ ...(legacy as Record<string, unknown>), workspaceId: toWorkspaceId }))
+  return true
+}
+
+export async function migrateCollabWorkspaceAlias(
+  orca: OrcaWorkerApi,
+  fromWorkspaceId: string,
+  toWorkspaceId: string
+): Promise<number> {
+  if (!fromWorkspaceId || !toWorkspaceId || fromWorkspaceId === toWorkspaceId) return 0
+  return enqueue(async () => {
+    const all = await listCollabRecords(orca)
+    const existingIds = new Set(all.filter((r) => r.workspaceId === toWorkspaceId).map((r) => r.id))
+    let moved = 0
+    const next = all.map((record) => {
+      if (record.workspaceId !== fromWorkspaceId || existingIds.has(record.id)) return record
+      moved += 1
+      return { ...record, workspaceId: toWorkspaceId }
+    })
+    if (moved > 0) await orca.storage.set(COLLAB_RECORDS_KEY, asJson(next))
+    return moved
+  })
+}
+
 // --- Workspace Bridge Settings ---
 
 function settingsKey(workspaceId: string): string {

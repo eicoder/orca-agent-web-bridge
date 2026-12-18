@@ -4,6 +4,50 @@
   gap: 6px;
 }
 
+.header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
+.header-actions .icon-button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.global-refresh-feedback {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .28);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.global-refresh-feedback.success {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--line));
+}
+
+.global-refresh-feedback.warning {
+  border-color: color-mix(in srgb, var(--warning) 65%, var(--line));
+}
+
+.global-refresh-feedback.error {
+  border-color: color-mix(in srgb, var(--danger) 65%, var(--line));
+}
+
 .brand-mark {
   width: 26px;
   height: 26px;

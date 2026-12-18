@@ -150,3 +150,44 @@ export async function markUnfinishedReverseTasksOnRestart(orca: OrcaWorkerApi): 
     return changed
   })
 }
+
+export async function migrateReverseWorkspaceAlias(
+  orca: OrcaWorkerApi,
+  fromWorkspaceId: string,
+  toWorkspaceId: string
+): Promise<{ bindings: number; tasks: number }> {
+  if (!fromWorkspaceId || !toWorkspaceId || fromWorkspaceId === toWorkspaceId) return { bindings: 0, tasks: 0 }
+  return enqueue(async () => {
+    let bindings = 0
+    let tasks = 0
+    const rawBindings = await orca.storage.get(REVERSE_BINDINGS_KEY)
+    if (Array.isArray(rawBindings)) {
+      const existingUrls = new Set<string>()
+      for (const item of rawBindings) {
+        const rec = item as unknown as Record<string, unknown> | null
+        if (rec && typeof rec === 'object' && rec.workspaceId === toWorkspaceId && typeof rec.sessionUrl === 'string') {
+          existingUrls.add(rec.sessionUrl)
+        }
+      }
+      const next = rawBindings.map((item) => {
+        const binding = item as unknown as ReverseSessionBinding | null
+        if (!binding || typeof binding !== 'object' || binding.workspaceId !== fromWorkspaceId) return item
+        if (existingUrls.has(binding.sessionUrl)) return item
+        bindings += 1
+        return { ...binding, workspaceId: toWorkspaceId }
+      })
+      if (bindings > 0) await orca.storage.set(REVERSE_BINDINGS_KEY, asJson(next))
+    }
+    const rawTasks = await orca.storage.get(REVERSE_TASKS_KEY)
+    if (Array.isArray(rawTasks)) {
+      const next = rawTasks.map((item) => {
+        const task = item as unknown as ReverseTaskRecord | null
+        if (!task || typeof task !== 'object' || task.workspaceId !== fromWorkspaceId) return item
+        tasks += 1
+        return { ...task, workspaceId: toWorkspaceId }
+      })
+      if (tasks > 0) await orca.storage.set(REVERSE_TASKS_KEY, asJson(next))
+    }
+    return { bindings, tasks }
+  })
+}

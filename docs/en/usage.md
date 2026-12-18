@@ -4,6 +4,8 @@
 Install and approve the plugin → sign in to ChatGPT in Orca's built-in browser → install the Skill in Settings & Workspace → enable workspace outbound policy → start using AWB.
 
 ## 2. Handoff Workbench
+
+> **Global refresh**: The refresh button left of the settings gear refreshes the focused workspace, Agent sessions, ChatGPT sessions, and workbench state. Drafts, attachments, and still-valid selections are preserved; closed or stale selections are reported explicitly instead of being switched silently. The button spins and is disabled while a refresh is running.
 1. Choose **Handoff Workbench**.
 2. Select the source Agent and click **Fetch Reply & Files**.
 3. Review the text and auto-detected files; preview or add files manually if needed. Files outside the workspace require per-file confirmation.
