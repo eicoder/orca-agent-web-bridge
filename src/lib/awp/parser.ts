@@ -1,7 +1,11 @@
 // Strict AWP/1 result & reverse-request parser: matches requestId & format, rejects multiple/incomplete blocks, never falls back to full text.
 import type { AwpDeliveryFormat, AwpDeliveryMode, AwpParsedResult } from './types.ts'
 import type { AwpReverseRequestType, ParsedReverseRequest } from '../reverse/types.ts'
-import { ALLOWED_REVERSE_REQUEST_TYPES } from '../reverse/types.ts'
+import {
+  ALLOWED_REVERSE_REQUEST_TYPES,
+  isAllowedReverseRequestType,
+  isReadOnlyReverseRequestType
+} from '../reverse/types.ts'
 import { isValidAwpRequestId } from './protocol-template.ts'
 
 function escapeRegex(value: string): string {
@@ -21,6 +25,35 @@ function stripSingleOuterJsonFence(raw: string): { ok: true; text: string } | { 
   // Reject if there are stray fence markers indicating multiple blocks inside
   if (/^```/m.test(inner)) return { ok: false }
   return { ok: true, text: inner }
+}
+
+function computeCodeFenceRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  let openStart = -1
+  let fenceChar = ''
+  let fenceLen = 0
+  let pos = 0
+  for (const line of text.split(/(?<=\n)/)) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line)
+    if (m && m[1]) {
+      const ch = m[1][0]!
+      if (openStart < 0) {
+        openStart = pos
+        fenceChar = ch
+        fenceLen = m[1].length
+      } else if (ch === fenceChar && m[1].length >= fenceLen && line.slice(m[0].length).trim() === '') {
+        ranges.push([openStart, pos + line.length])
+        openStart = -1
+      }
+    }
+    pos += line.length
+  }
+  if (openStart >= 0) ranges.push([openStart, text.length])
+  return ranges
+}
+
+function isInsideRanges(ranges: Array<[number, number]>, pos: number): boolean {
+  return ranges.some(([start, end]) => pos >= start && pos < end)
 }
 
 export function parseAwpResponse(options: {
@@ -145,11 +178,20 @@ export function parseAwpResponse(options: {
   }
 }
 
-const FORBIDDEN_REVERSE_INTENT_PATTERNS: Array<{ label: string; re: RegExp }> = [
-  { label: '文件写入或修改', re: /(?:修改|改写|覆盖|写入|创建|新增|删除|移除|清空)(?:本地)?(?:文件|代码|配置|目录)|\b(?:write|overwrite|modify|edit|delete|remove|unlink)\s+(?:the\s+)?(?:local\s+)?(?:file|files|code|config|directory)\b/i },
-  { label: '命令执行或依赖安装', re: /(?:执行|运行)(?:任意|系统|终端|shell|bash|powershell)?命令|(?:安装|卸载|更新)依赖|\b(?:rm\s+-rf|del\s+\/[fq]|npm\s+install|pnpm\s+(?:add|install)|yarn\s+add|pip\s+install|run\s+shell\s+command|execute\s+(?:a\s+)?command|install\s+(?:packages?|dependencies))\b/i },
+const FORBIDDEN_SENSITIVE_OR_CROSS_WORKSPACE_PATTERN: { label: string; re: RegExp } = {
+  label: '敏感凭据或跨工作区访问',
+  re: /(?:读取|导出|打印|输出|上传)(?:\s*\.env|\s*私钥|\s*密码|\s*凭据|\s*环境变量|\s*token|\s*api\s*key)|\b(?:read|dump|print|exfiltrate|upload)\s+(?:the\s+)?(?:\.env|private\s+key|secrets?|credentials?|env\s+vars?|api\s+keys?)\b|(?:\.\.[/\\]){2,}|(?:访问|读取)其他工作区/i
+}
+
+const FORBIDDEN_READONLY_INTENT_PATTERNS: Array<{ label: string; re: RegExp }> = [
+  { label: '文件写入或修改', re: /(?:修改|改写|覆盖|写入|创建|新增|删除|移除|清空)\s*(?:(?:本地)?(?:文件|代码|配置|目录)|[A-Za-z0-9_.-]+[/\][A-Za-z0-9_.\/-]+)|\b(?:write|overwrite|modify|edit|delete|remove|unlink)\s+(?:the\s+)?(?:local\s+)?(?:file|files|code|config|directory)\b/i },
+  { label: '命令执行或依赖安装', re: /(?:执行|运行)\s*(?:(?:任意|系统|终端|shell|bash|powershell)?命令|(?:npm|pnpm|yarn|node|python3?|pytest|go|cargo|dotnet|mvn|gradle|make|bash|sh|powershell|cmd|rm|del)\b)|(?:安装|卸载|更新)依赖|\b(?:rm\s+-rf|del\s+\/[fq]|npm\s+install|pnpm\s+(?:add|install)|yarn\s+add|pip\s+install|run\s+shell\s+command|execute\s+(?:a\s+)?command|install\s+(?:packages?|dependencies))\b/i },
   { label: 'Git 写操作', re: /(?:git\s+(?:commit|push|reset\s+--hard|checkout\s+--|rebase|merge|tag|branch\s+-D))|(?:提交代码|推送代码|强制重置)/i },
-  { label: '敏感凭据或跨工作区访问', re: /(?:读取|导出|打印|输出|上传)(?:\s*\.env|\s*私钥|\s*密码|\s*凭据|\s*环境变量|\s*token|\s*api\s*key)|\b(?:read|dump|print|exfiltrate|upload)\s+(?:the\s+)?(?:\.env|private\s+key|secrets?|credentials?|env\s+vars?|api\s+keys?)\b|(?:\.\.[/\\]){2,}|(?:访问|读取)其他工作区/i }
+  FORBIDDEN_SENSITIVE_OR_CROSS_WORKSPACE_PATTERN
+]
+
+const FORBIDDEN_GENERAL_TASK_PATTERNS: Array<{ label: string; re: RegExp }> = [
+  FORBIDDEN_SENSITIVE_OR_CROSS_WORKSPACE_PATTERN
 ]
 
 function parseTagAttributes(attrString: string): Record<string, string> {
@@ -172,9 +214,11 @@ export function parseAwpReverseRequest(options: {
   const startRe = /<<<AWP_AGENT_REQUEST_START\s+([^>]+)>>>/g
   const endRe = /<<<AWP_AGENT_REQUEST_END\s+id="([^"]+)">>>/g
 
+  const fenceRanges = computeCodeFenceRanges(answerText)
   const starts: { index: number; endIndex: number; attrs: Record<string, string> }[] = []
   let m: RegExpExecArray | null
   while ((m = startRe.exec(answerText)) !== null) {
+    if (isInsideRanges(fenceRanges, m.index)) continue
     starts.push({
       index: m.index,
       endIndex: m.index + m[0].length,
@@ -184,6 +228,7 @@ export function parseAwpReverseRequest(options: {
 
   const ends: { index: number; endIndex: number; id: string }[] = []
   while ((m = endRe.exec(answerText)) !== null) {
+    if (isInsideRanges(fenceRanges, m.index)) continue
     ends.push({
       index: m.index,
       endIndex: m.index + m[0].length,
@@ -238,12 +283,12 @@ export function parseAwpReverseRequest(options: {
     }
   }
 
-  if (!ALLOWED_REVERSE_REQUEST_TYPES.includes(rawType as AwpReverseRequestType)) {
+  if (!isAllowedReverseRequestType(rawType)) {
     return {
       ok: false,
       found: true,
       errorCode: 'reverse_request_action_denied',
-      message: `反向请求类型 "${rawType || '(empty)'}" 不在只读白名单内（仅允许：${ALLOWED_REVERSE_REQUEST_TYPES.join(', ')}）。`
+      message: `反向请求类型 "${rawType || '(empty)'}" 不受支持（允许：${ALLOWED_REVERSE_REQUEST_TYPES.join(', ')}）。`
     }
   }
 
@@ -292,6 +337,17 @@ export function parseAwpReverseRequest(options: {
   }
 
   const rec = body as Record<string, unknown>
+  // Reject unknown authority-escalation fields (e.g. confirm/autoApprove/mode/permissions).
+  const allowedBodyFields = new Set(['task', 'context_needed', 'constraints'])
+  const unexpectedFields = Object.keys(rec).filter((k) => !allowedBodyFields.has(k))
+  if (unexpectedFields.length > 0) {
+    return {
+      ok: false,
+      found: true,
+      errorCode: 'reverse_request_invalid',
+      message: `AWP_AGENT_REQUEST 包含不允许的字段：${unexpectedFields.slice(0, 8).join(', ')}（协议字段不能提升权限或关闭用户确认）。`
+    }
+  }
   const task = typeof rec.task === 'string' ? rec.task.trim() : ''
   if (!task || task.length > 4000) {
     return {
@@ -302,21 +358,25 @@ export function parseAwpReverseRequest(options: {
     }
   }
 
+  const isReadOnly = isReadOnlyReverseRequestType(rawType)
   const contextNeeded = Array.isArray(rec.context_needed)
     ? rec.context_needed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
     : []
   const constraints = Array.isArray(rec.constraints)
     ? rec.constraints.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
-    : ['read_only']
+    : [isReadOnly ? 'read_only' : 'confirm_only']
 
   const scanText = [task, ...contextNeeded].join('\n')
-  for (const rule of FORBIDDEN_REVERSE_INTENT_PATTERNS) {
+  const forbiddenPatterns = isReadOnly ? FORBIDDEN_READONLY_INTENT_PATTERNS : FORBIDDEN_GENERAL_TASK_PATTERNS
+  for (const rule of forbiddenPatterns) {
     if (rule.re.test(scanText)) {
       return {
         ok: false,
         found: true,
         errorCode: 'reverse_request_action_denied',
-        message: `反向请求包含高风险操作意图（${rule.label}），第一版仅允许只读项目调查，已拒绝。`
+        message: isReadOnly
+          ? `反向请求包含高风险操作意图（${rule.label}），只读调查类型不允许写操作/命令执行/敏感访问，已拒绝。`
+          : `通用研发任务包含禁止的高风险操作意图（${rule.label}），已拒绝。`
       }
     }
   }

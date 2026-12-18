@@ -95,11 +95,11 @@ export const CHATGPT_STATIC_CAPABILITIES: readonly Omit<CapabilityItem, 'session
   },
   {
     id: 'reverse_agent_collab_scene_a',
-    name: '双向协作：ChatGPT 主导请求识别与确认（场景 A）',
+    name: '双向协作：ChatGPT 主导任务委派与确认（场景 A）',
     platformSupport: 'supported',
     pluginVerified: 'verified',
-    summary: '针对用户显式绑定并开启监听的 ChatGPT 会话，插件自动建立历史基线并识别新回合中的 AWP_AGENT_REQUEST；因宿主暂无法对结构化 Chat Agent 强制只读沙箱，当前严格运行于“请求识别 + 用户确认”模式，不开放无人值守自动执行。',
-    constraints: ['必须由用户显式绑定工作区、ChatGPT 会话与目标 Agent', '需用户在面板中手动确认后才启动独立只读调查 Agent']
+    summary: '针对用户显式绑定并开启监听的 ChatGPT 会话，插件自动建立历史基线；仅当本轮最新用户消息以 `/awb <任务>` 显式触发时，才识别回复中合法的 AWP_AGENT_REQUEST（六类只读调查或 general_task 通用研发任务）。所有任务必须经用户在面板中确认完整内容后才会启动独立 Agent 执行，完成后自动回传结果；不开放免确认自动执行。',
+    constraints: ['必须由用户显式绑定工作区、ChatGPT 会话与目标 Agent', '必须由本轮最新用户消息以 /awb 开头显式触发；普通聊天、历史消息与协议示例不会触发', '所有任务（含文件修改/命令执行/测试验证）必须经用户在面板确认；Agent 保留自身工具权限与审批机制，仍禁止敏感凭据与跨工作区访问']
   },
   {
     id: 'image_analysis',

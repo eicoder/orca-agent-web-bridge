@@ -51,7 +51,8 @@
 - **Automatic MCP Registration**: Installs and registers the `agent-web-bridge` MCP server so local Agents can call `get_capabilities`, `list_sessions`, `ask_web`, `complete_task`, `list_artifacts`, and `download_artifact`.
 - **Bidirectional AI Collaboration**:
   - **Agent-initiated multi-round investigation**: After `ask_web(allowReverseRequest: true)`, ChatGPT can return read-only investigation requests; the original Agent answers via `complete_task` and continues the same thread.
-  - **ChatGPT-initiated assistance**: Recognizes assistance requests in explicitly enabled sessions and requires explicit user confirmation before running a local investigation and sending results back.
+  - **ChatGPT-initiated task delegation (`/awb` explicit trigger)**: In explicitly enabled sessions, an `AWP_AGENT_REQUEST` is recognized only when the latest user message starts with `/awb <task>`. All six read-only investigation types remain supported, and a new `general_task` type covers normal R&D work (code changes, file edits, bug fixes, command execution, test verification). Every task requires the user to review the full task and confirm before an independent Agent starts; results are automatically returned after completion. Ordinary chat and protocol examples never trigger tasks.
+  - **Full collaboration instructions**: The collaboration config area provides **View full instructions**, **Copy full instructions**, and **Fill collaboration hint**; the same spec is available as [AWB-chatgpt-instructions.md](AWB-chatgpt-instructions.md) and can be copied into ChatGPT project instructions.
 - **Unified Settings & Security Controls**: One place for outbound policy, default Agent/model, default download folder, Skill installation, and environment checks.
 - **Theme-Adaptive Brand Logo**: The panel switches between the light and dark versions of the official logo based on Orca's active theme, including at runtime without restarting the plugin.
 
@@ -162,9 +163,9 @@ AWB uses a lightweight text protocol, **AWP/1** (Agent-Web Protocol), which wrap
 2. **ChatGPT responds**: ChatGPT generates the result; if it lacks local context, it may return a `requires_action` read-only investigation request (only when `allowReverseRequest: true`).
 3. **Local Agent investigates**: The original Agent performs a read-only local investigation and calls `complete_task`; the plugin continues the same ChatGPT thread (default max 3 rounds, hard cap 5, shared configurable timeout).
 4. **Results and artifacts**: The final reply is parsed as Markdown/JSON/text and associated with artifacts generated in that turn; the Agent calls `download_artifact` to save files into a directory inside the workspace.
-5. **ChatGPT-initiated requests (the other direction)**: After the user enables session collaboration in **Collaboration Records**, assistance requests appear as confirmation cards. Only after the user clicks approve does the plugin launch an independent Agent for read-only investigation and send the result back.
+5. **ChatGPT-initiated delegation (the other direction)**: After the user enables session collaboration in **Collaboration Records** and provides the collaboration instructions to ChatGPT, a request is recognized only when the latest user message starts with `/awb <task>` and the reply contains a valid `AWP_AGENT_REQUEST`. It appears as a confirmation card; only after the user reviews the full task and clicks approve does the plugin launch an independent Agent (read-only investigation or `general_task` R&D work). Completed tasks automatically return sections for completed work, changes, tests/acceptance, remaining issues, and related artifacts. Failures, rejections, permission blocks, and return failures are recorded honestly and never auto-re-run.
 
-> Note: `confirm_only` relies on explicit user confirmation; it is not a cross-platform mandatory read-only sandbox for structured Chat Agents. Review each request before approving.
+> Note: `confirm_only` relies on explicit user confirmation; it is not a cross-platform mandatory read-only sandbox for structured Chat Agents. For R&D tasks the Agent keeps its own tool permissions and approval flow. Review the full task before approving. See [AWB-chatgpt-instructions.md](AWB-chatgpt-instructions.md).
 
 ---
 
@@ -223,7 +224,7 @@ Orca supports user-defined command shortcuts: assign bindings in Orca Settings �
 - **Deny by default**: Every unauthorized workspace defaults to `deny_all`; neither local Agents nor web content can change it, and `confirmOutboundUpload: true` cannot bypass user authorization.
 - **Common credential detection**: Scans outbound text for common private keys, API keys, and tokens, and blocks `.env`, `.pem`, `.key`, `.git`, and similar paths. This is a heuristic check and does not replace user review.
 - **Workspace isolation**: Uploads and downloads validate real paths and symlinks and cannot escape the bound workspace.
-- **Human confirmation mode (`confirm_only`)**: ChatGPT-initiated local Agent requests always require user approval; review each request before approving.
+- **Human confirmation mode (`confirm_only`)**: ChatGPT-initiated local tasks (including write-capable `general_task` R&D work) must be explicitly triggered by `/awb` and always require user review of the full task and approval before any Agent starts; the Agent retains its own tool permissions and approval flow.
 - **Local MCP security**: The MCP server listens only on a random `127.0.0.1` port, uses a random per-start Bearer token, and is bound to the current workspace.
 - **Privacy and zero intrusion**: Does not read or export browser cookies/tokens, does not call private ChatGPT APIs, and does not modify Orca source code.
 
@@ -287,5 +288,6 @@ See [LICENSE](LICENSE).
 - **Repository**: https://github.com/eicoder/orca-agent-web-bridge
 - **English Docs**: [Install](docs/en/install.md) · [Usage](docs/en/usage.md) · [Examples](docs/en/examples.md) · [Security](docs/en/security.md) · [FAQ](docs/en/faq.md)
 - **中文文档**：[安装指南](docs/zh-CN/install.md) · [使用指南](docs/zh-CN/usage.md) · [实战示例](docs/zh-CN/examples.md) · [权限与安全](docs/zh-CN/security.md) · [常见问题](docs/zh-CN/faq.md)
+- **ChatGPT collaboration instructions**: [AWB-chatgpt-instructions.md](AWB-chatgpt-instructions.md)
 - **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 - **Security**: [SECURITY.md](SECURITY.md)

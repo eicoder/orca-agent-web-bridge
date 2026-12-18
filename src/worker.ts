@@ -57,6 +57,7 @@ import {
   approvePendingReverseTask,
   bindReverseSession,
   endReverseSession,
+  ensureSceneAWatcherRunning,
   expireStalePendingConfirmations,
   fillReverseEndHint,
   fillReverseProtocolHint,
@@ -78,6 +79,7 @@ import {
 import { listReverseBindings, listReverseTasks } from './lib/reverse/store.ts'
 import { checkEnvironmentHealth, getSkillStatus, installOrUpdateSkill, uninstallSkill } from './lib/skill-manager.ts'
 import { ensureWorkspaceAliases, resetWorkspaceAliasCache } from './lib/workspace-alias.ts'
+import { AWB_INSTRUCTIONS_VERSION, loadAwbChatGPTInstructions } from './lib/reverse/instructions.ts'
 import { resetSessionLocksForTest } from './lib/session-lock.ts'
 import {
   authorizeFile,
@@ -168,6 +170,15 @@ export default function activate(orca: OrcaWorkerApi): void {
   resetCollabStoreForTest()
   resetWorkspaceAliasCache()
 
+  // Resume Scene A listening for already-enabled ChatGPT collaboration bindings after worker restart.
+  void listReverseBindings(orca)
+    .then((bindings) => {
+      if (bindings.some((b) => b.enabled)) {
+        ensureSceneAWatcherRunning(orca)
+        orca.log(`reverse.sceneA.watcher_resumed bindings=${bindings.filter((b) => b.enabled).length}`)
+      }
+    })
+    .catch(() => undefined)
   // Restart safety: never auto-rerun unfinished P06 reverse tasks after plugin restart
   void markUnfinishedReverseTasksOnRestart(orca)
     .then((count) => {
@@ -277,6 +288,20 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.reverse.unbindSession', async (input) => unbindReverseSession(orca, input))
   orca.panels.handle('bridge.reverse.approvePending', async (input) => approvePendingReverseTask(orca, input))
   orca.panels.handle('bridge.reverse.rejectPending', async (input) => rejectPendingReverseTask(orca, input))
+  orca.panels.handle('bridge.reverse.getInstructions', async (input) => {
+    await ensureWorkspaceAliasesForInput(orca, input)
+    try {
+      const instructions = await loadAwbChatGPTInstructions()
+      return jsonSafe({ ok: true, protocolVersion: AWB_INSTRUCTIONS_VERSION, instructions })
+    } catch (err) {
+      return jsonSafe({
+        ok: false,
+        protocolVersion: AWB_INSTRUCTIONS_VERSION,
+        instructions: '',
+        message: `读取完整协作说明失败：${errorInfo(err).message}`
+      })
+    }
+  })
   orca.panels.handle('bridge.reverse.fillProtocolHint', async (input) => fillReverseProtocolHint(orca, input))
   orca.panels.handle('bridge.reverse.fillEndHint', async (input) => fillReverseEndHint(orca, input))
   orca.panels.handle('bridge.reverse.stopTask', async (input) =>

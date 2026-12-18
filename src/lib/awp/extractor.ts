@@ -6,6 +6,8 @@ export interface ExtractedTurnAnswer {
   ok: boolean
   markdown: string
   plainText: string
+  /** Full user message text in the same ChatGPT turn (used for explicit /awb trigger validation). */
+  userText: string
   errorCode?: string
   message?: string
 }
@@ -21,8 +23,18 @@ export async function extractTurnAnswerMarkdown(
     const turn = document.querySelector('[data-turn-key="' + CSS.escape(spec.turnKey) + '"]');
     if (!turn) return { ok: false, errorCode: 'turn_not_matched', message: '目标回合已不在当前 DOM 中（可能被滚动卸载）。' };
 
+    const userRoot = turn.querySelector('[data-user-message-bubble], [data-message-author-role="user"]');
+    let userText = '';
+    if (userRoot) {
+      const uclone = userRoot.cloneNode(true);
+      for (const el of uclone.querySelectorAll('button, svg, style, script, [aria-hidden="true"], [data-markdown-copy="exclude"]')) {
+        el.remove();
+      }
+      userText = String(uclone.innerText || uclone.textContent || '').replace(/\r\n?/g, '\n').trim();
+    }
+
     const ansRoot = turn.querySelector('[data-turn-response="answer"], [data-transcript-key^="assistant-message-"], [data-message-author-role="assistant"]');
-    if (!ansRoot) return { ok: true, markdown: '', plainText: '' };
+    if (!ansRoot) return { ok: true, markdown: '', plainText: '', userText };
 
     const clone = ansRoot.cloneNode(true);
     // Strictly remove reasoning/activity windows, screen-reader labels and UI chrome buttons
@@ -170,7 +182,7 @@ export async function extractTurnAnswerMarkdown(
       .replace(/\n{3,}/g, '\n\n')
       .trim();
     const plainText = (clone.innerText || clone.textContent || '').replace(/\r\n?/g, '\n').trim();
-    return { ok: true, markdown, plainText };
+    return { ok: true, markdown, plainText, userText };
   })()`
 
   const res = await evalOnBrowserPage(pageId, expr, {
@@ -183,6 +195,7 @@ export async function extractTurnAnswerMarkdown(
       ok: false,
       markdown: '',
       plainText: '',
+      userText: '',
       errorCode: res.errorCode ?? 'extract_failed',
       message: res.message ?? '提取目标回合正文失败。'
     }
@@ -193,6 +206,7 @@ export async function extractTurnAnswerMarkdown(
       ok: false,
       markdown: '',
       plainText: '',
+      userText: '',
       errorCode: typeof data.errorCode === 'string' ? data.errorCode : 'extract_failed',
       message: typeof data.message === 'string' ? data.message : '提取目标回合正文失败。'
     }
@@ -200,6 +214,7 @@ export async function extractTurnAnswerMarkdown(
   return {
     ok: true,
     markdown: typeof data.markdown === 'string' ? data.markdown : '',
-    plainText: typeof data.plainText === 'string' ? data.plainText : ''
+    plainText: typeof data.plainText === 'string' ? data.plainText : '',
+    userText: typeof data.userText === 'string' ? data.userText : ''
   }
 }

@@ -52,14 +52,16 @@ Regular users do not write these manually; the local Agent calls them according 
 
 More parameters (`attachments`, `confirmOutboundUpload`, `allowReverseRequest`, `complete_task`, `list_artifacts`) are documented in [Real-World Examples · Advanced Developer Reference](examples.md#advanced-developer-reference-low-level-mcp-arguments).
 
-## 5. ChatGPT-Initiated Requests (`confirm_only`)
+## 5. ChatGPT-Initiated Task Delegation (`confirm_only`)
 1. Open **Collaboration Records** and expand **ChatGPT Session Collaboration**.
 2. Choose the ChatGPT conversation, target Agent, and model, then click **Start Collaboration**.
-3. Click **Fill Collaboration Hint** and send it in ChatGPT's composer (the plugin never auto-sends it).
-4. When ChatGPT sends a local assistance request, review the confirmation card and click **Approve** or **Reject**; pending requests expire after 15 minutes.
-5. Click **End Collaboration** to stop listening immediately, cancel pending requests, and preserve your Agent/model association.
+3. Prepare the collaboration instructions (never auto-sent): click **View Full Instructions** or **Copy Full Instructions** to paste the full spec into ChatGPT project instructions, or click **Fill Collaboration Hint** and send it manually. The same spec is in [AWB-chatgpt-instructions.md](../../AWB-chatgpt-instructions.md).
+4. Send a user message starting with `/awb ` in ChatGPT (e.g., `/awb 调查当前项目结构` or `/awb 修复上述问题并执行测试`). A task is recognized only when the latest user message has this explicit trigger and the reply contains a valid `AWP_AGENT_REQUEST`; ordinary chat and protocol examples never trigger.
+5. The panel shows a **Pending Local Task** card with the full task content. No Agent starts before confirmation; click **Approve** or **Reject**. Pending tasks expire after 15 minutes.
+6. After approval, the plugin launches an independent Agent for the task (six read-only investigation types or `general_task` R&D work) and automatically returns the real result to the original ChatGPT conversation (completed work, changes, tests/acceptance, remaining issues, related artifacts). Failures, permission blocks, cancellations, and return failures are recorded honestly and never auto-re-run.
+7. Click **End Collaboration** to stop listening immediately, cancel pending requests, and preserve your Agent/model association.
 
-> Confirmation mode is not a host-enforced read-only sandbox. Agents still have local tool permissions; review requests carefully before approving.
+> Confirmation mode is not a host-enforced read-only sandbox. For R&D tasks the Agent keeps its own tool permissions and approval flow; review the full task carefully before approving.
 
 ## 6. Commands & Shortcuts
 Orca 1.4.311's command palette is the **Jump to… / Search everything** palette:

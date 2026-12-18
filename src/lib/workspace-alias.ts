@@ -2,6 +2,7 @@
 // (e.g. legacy "<repoId>::<path>" -> "identity:wt2:<host>:<instanceId>") for the same worktree path.
 // Migration is copy-forward and non-destructive: legacy keys are kept for rollback.
 import type { OrcaWorkerApi } from 'orca/worker'
+import type { WorkspaceSummary } from '../protocol.ts'
 import { asJson } from './cli.ts'
 import { listWorkspaces, normalizeWorkspaceRef } from './workspace.ts'
 import { INSTANCE_KEY_PREFIX, instanceKey, loadStoredInstance, saveInstance } from './instances.ts'
@@ -45,31 +46,39 @@ function decodeAliasFromStorageKey(key: string): string | null {
 }
 
 function findLegacyPathAliases(
-  workspaceId: string,
-  workspacePath: string,
-  projectId: string | null,
-  liveWorkspaceIds: Set<string>,
+  current: WorkspaceSummary,
+  workspaces: WorkspaceSummary[],
   storageKeys: string[]
 ): string[] {
-  const pathRef = normalizeWorkspaceRef(workspacePath)
+  // Authorization-bearing storage is only inherited when workspace identity is unambiguous:
+  // local host, unique normalized path, and repoId match when Orca exposes one.
+  if (current.hostId && current.hostId !== 'local') return []
+  const pathRef = normalizeWorkspaceRef(current.path)
+  const samePath = workspaces.filter((row) => normalizeWorkspaceRef(row.path) === pathRef)
+  if (samePath.length !== 1) return []
+  const liveWorkspaceIds = new Set(workspaces.map((row) => row.id))
+  const expectedRepoId = current.projectId && current.projectId.startsWith('repo:') ? current.projectId.slice('repo:'.length) : null
   const aliases = new Set<string>()
   const consider = (candidate: string): void => {
-    if (!candidate || candidate === workspaceId || liveWorkspaceIds.has(candidate)) return
+    if (!candidate || candidate === current.id || liveWorkspaceIds.has(candidate)) return
     if (candidate.startsWith('identity:')) return
     const sep = candidate.indexOf('::')
     if (sep < 0) return
+    const repoId = candidate.slice(0, sep)
     const candidatePath = candidate.slice(sep + 2)
     if (normalizeWorkspaceRef(candidatePath) !== pathRef) return
+    if (expectedRepoId && repoId !== expectedRepoId) return
     aliases.add(candidate)
   }
   for (const key of storageKeys) {
     const decoded = decodeAliasFromStorageKey(key)
     if (decoded) consider(decoded)
   }
-  if (projectId && projectId.startsWith('repo:')) {
-    consider(`${projectId.slice('repo:'.length)}::${workspacePath}`)
+  if (expectedRepoId) {
+    consider(`${expectedRepoId}::${current.path}`)
   }
-  return [...aliases]
+  // Multiple legacy identities for the same path are ambiguous: inherit nothing.
+  return aliases.size === 1 ? [...aliases] : []
 }
 
 async function migrateAlias(orca: OrcaWorkerApi, workspaceId: string, aliases: string[]): Promise<WorkspaceAliasMigrationResult> {
@@ -109,7 +118,7 @@ async function migrateAlias(orca: OrcaWorkerApi, workspaceId: string, aliases: s
       const current = await orca.storage.get(outboundPolicyKey(workspaceId)).catch(() => null)
       if (!current || typeof current !== 'object') {
         const legacyRaw = await orca.storage.get(outboundPolicyKey(alias)).catch(() => null)
-        if (legacyRaw && typeof legacyRaw === 'object') {
+        if (legacyRaw && typeof legacyRaw === 'object' && (legacyRaw as Record<string, unknown>).workspaceId === alias) {
           await orca.storage.set(outboundPolicyKey(workspaceId), asJson({ ...(legacyRaw as Record<string, unknown>), workspaceId }))
           result.migrated.policy = true
         }
@@ -162,8 +171,7 @@ export async function ensureWorkspaceAliases(orca: OrcaWorkerApi, workspaceId: s
     } catch {
       storageKeys = []
     }
-    const liveIds = new Set(workspaces.map((row) => row.id))
-    const aliases = findLegacyPathAliases(id, current.path, current.projectId, liveIds, storageKeys)
+    const aliases = findLegacyPathAliases(current, workspaces, storageKeys)
     return migrateAlias(orca, id, aliases)
   })()
   aliasCache.set(id, pending)

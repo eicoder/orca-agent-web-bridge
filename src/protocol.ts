@@ -726,6 +726,7 @@ export type AwpReverseRequestType =
   | 'analyze_code'
   | 'gather_context'
   | 'provide_artifact'
+  | 'general_task'
 
 export interface PendingReverseAction {
   agentRequestId: string
@@ -861,6 +862,7 @@ export interface CollabRecord {
     requestId?: string
     agentRequestId?: string
     turnKey?: string
+    taskType?: string
     errorCode?: string
     detail?: string
   }
@@ -1248,6 +1250,10 @@ declare module 'orca' {
     'bridge.reverse.rejectPending': {
       input: { workspaceId: string; agentRequestId: string; reason?: string }
       output: { ok: boolean; task?: ReverseTaskRecord; message: string }
+    }
+    'bridge.reverse.getInstructions': {
+      input: { workspaceId?: string }
+      output: { ok: boolean; protocolVersion: string; instructions: string; message?: string }
     }
     'bridge.reverse.fillProtocolHint': {
       input: { workspaceId: string; browserPageId: string; sessionUrl: string }

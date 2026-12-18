@@ -9,7 +9,6 @@ import type { ReverseSessionBinding, ReverseTaskRecord } from '../../protocol.ts
 import { launchAgent, readAgent } from '../agents.ts'
 import { normalizeChatGptSessionUrl } from '../artifacts/adapters/chatgpt.ts'
 import { extractTurnAnswerMarkdown } from '../awp/extractor.ts'
-import { parseAwpReverseRequest } from '../awp/parser.ts'
 import { inspectChatGptPreflight } from '../awp/session-guard.ts'
 import { backfillToAi } from '../browser.ts'
 import { jsonSafe } from '../cli.ts'
@@ -43,7 +42,8 @@ import {
   sanitizeCollabSummary,
   upsertCollabRecord
 } from '../collab/store.ts'
-import { buildReverseRequestProtocolBlock } from '../awp/protocol-template.ts'
+import { loadAwbChatGPTInstructions } from './instructions.ts'
+import { evaluateSceneATrigger } from './trigger.ts'
 
 const POLL_INTERVAL_MS = 3500
 const AGENT_WAIT_POLL_MS = 2500
@@ -111,7 +111,7 @@ export async function isBoundTabConfirmedClosed(
 // Record empirical P06.3 verification finding right away
 setReadOnlyEnforcementStatus(
   false,
-  '已实测核实：orca agent launch 无只读沙箱参数；agent.tool.before Hook 仅在终端模式对 Claude Code 生效，结构化 Chat 会话仍具备 Bash/写文件权限。因此场景 A 严格运行于“请求识别 + 用户确认”模式，不开放无人值守自动执行。'
+  '已实测核实：orca agent launch 无只读沙箱参数；agent.tool.before Hook 仅在终端模式对 Claude Code 生效，结构化 Chat 会话仍具备 Bash/写文件权限。因此场景 A 严格运行于“/awb 显式触发 + 用户确认”模式，不开放免确认自动执行；通用研发任务保留 Agent 自身工具权限与审批机制。'
 )
 
 let watcherTimer: ReturnType<typeof setInterval> | null = null
@@ -184,8 +184,18 @@ async function pollBoundSessionsOnce(orca: OrcaWorkerApi): Promise<void> {
         binding.baselineTurnKeys.push(turnKey)
         bindingDirty = true
 
-        const parsed = parseAwpReverseRequest({ answerText: extracted.markdown })
-        if (!parsed.found) continue
+        // Explicit /awb trigger gate: only the latest user message starting with `/awb <task>` may trigger a task,
+        // and only raw (non-fenced) AWP_AGENT_REQUEST blocks in the same AI reply are accepted.
+        const gate = evaluateSceneATrigger({ userText: extracted.userText, answerText: extracted.markdown })
+        if (!gate.hasTrigger) {
+          orca.log(`reverse.sceneA.ignored_no_trigger turnKey=${turnKey}`)
+          continue
+        }
+        const parsed = gate.parsed
+        if (!parsed.found) {
+          orca.log(`reverse.sceneA.ignored_no_request turnKey=${turnKey}`)
+          continue
+        }
 
         if (!parsed.ok || !parsed.request) {
           // Record rejected high-risk or malformed reverse request; never execute
@@ -199,11 +209,11 @@ async function pollBoundSessionsOnce(orca: OrcaWorkerApi): Promise<void> {
             sessionUrl: binding.sessionUrl,
             browserPageId: binding.browserPageId,
             turnKey,
-            type: 'gather_context',
+            type: 'general_task',
             task: parsed.message ?? '检测到非法或越权反向请求，已自动拦截。',
             contextNeeded: [],
             expectedFormat: 'markdown',
-            constraints: ['read_only'],
+            constraints: ['confirm_only'],
             status: 'rejected',
             targetAgentId: binding.targetAgentId,
             ...(binding.targetModel ? { targetModel: binding.targetModel } : {}),
@@ -222,6 +232,8 @@ async function pollBoundSessionsOnce(orca: OrcaWorkerApi): Promise<void> {
         if (dup) continue
 
         // Scene A ALWAYS enters pending_confirmation (no unattended auto-execution)
+        const isGeneralTask = req.type === 'general_task'
+        const taskLabel = isGeneralTask ? '研发任务' : '只读调查'
         const now = Date.now()
         const rec: ReverseTaskRecord = {
           agentRequestId: req.agentRequestId,
@@ -242,7 +254,9 @@ async function pollBoundSessionsOnce(orca: OrcaWorkerApi): Promise<void> {
           round: 1,
           maxRounds: binding.maxRounds,
           expiresAt: now + PENDING_CONFIRMATION_TTL_MS,
-          message: '已识别到 ChatGPT 的只读调查请求，等待用户在面板中确认后启动独立 Agent 执行（15 分钟内有效）。',
+          message: isGeneralTask
+            ? '已识别到 ChatGPT 的本地研发任务请求（/awb 显式触发），等待用户在面板中确认后启动独立 Agent 执行（15 分钟内有效）。'
+            : '已识别到 ChatGPT 的只读调查请求（/awb 显式触发），等待用户在面板中确认后启动独立 Agent 执行（15 分钟内有效）。',
           createdAt: now,
           updatedAt: now
         }
@@ -263,11 +277,11 @@ async function pollBoundSessionsOnce(orca: OrcaWorkerApi): Promise<void> {
           summary: sanitizeCollabSummary(req.task),
           status: 'waiting_confirmation',
           statusText: collabStatusText('waiting_confirmation', participant),
-          steps: [{ at: now, label: 'ChatGPT 请求本地 Agent 协助调查，等待用户确认' }],
+          steps: [{ at: now, label: isGeneralTask ? 'ChatGPT 发起本地研发任务（/awb 显式触发），等待用户确认' : 'ChatGPT 请求本地 Agent 协助调查（/awb 显式触发），等待用户确认' }],
           artifactCount: 0,
           startedAt: now,
           updatedAt: now,
-          debug: { agentRequestId: req.agentRequestId, turnKey }
+          debug: { agentRequestId: req.agentRequestId, turnKey, taskType: req.type }
         }).catch(() => undefined)
         orca.log(`reverse.sceneA.pending_confirmation id=${req.agentRequestId} type=${req.type} turnKey=${turnKey}`)
       }
@@ -376,6 +390,29 @@ export async function unbindReverseSession(
 }
 
 function buildSceneAInvestigationPrompt(task: ReverseTaskRecord): string {
+  if (task.type === 'general_task') {
+    return [
+      '你正在执行一次来自 ChatGPT 的本地研发任务（由用户在 Agent Web Bridge 面板确认后启动）。',
+      '执行约束：',
+      '1. 仅在当前绑定的工作区内完成任务，并保留你自身的工具权限与审批机制；不要尝试绕过需要用户批准的操作。',
+      '2. 严禁读取或输出 .env、私钥、Token、API Key、密码等敏感凭据，严禁访问当前工作区以外的文件。',
+      '3. 不要调用 agent-web-bridge 的 MCP 工具（插件会自动将你的最终回复回传给 ChatGPT，避免重复发送）。',
+      '4. 除非任务明确要求且符合你的权限审批，不要执行 git push、强制重置或破坏性删除等高风险操作。',
+      '',
+      `任务类型：${task.type}（通用研发任务）`,
+      `任务内容：${task.task}`,
+      ...(task.contextNeeded.length > 0 ? [`关注范围：${task.contextNeeded.join(', ')}`] : []),
+      ...(task.constraints.length > 0 ? [`任务约束（仅供参考）：${task.constraints.join(', ')}`] : []),
+      '',
+      `期望输出格式：${task.expectedFormat}。完成后请只输出一段简洁的 Markdown 执行报告，必须如实包含以下小节：`,
+      '## 完成事项',
+      '## 修改内容',
+      '## 测试及验收结果',
+      '## 剩余问题',
+      '## 相关产物信息',
+      '没有内容的小节请写“无”；不要伪造修改或测试结果。'
+    ].join('\n')
+  }
   return [
     '你正在执行一次来自 ChatGPT 的只读本地项目调查任务（由用户在 AI Bridge 面板确认后启动）。',
     '严格约束：',
@@ -394,8 +431,9 @@ async function waitForSceneAAgentCompletion(
   orca: OrcaWorkerApi,
   workspaceId: string,
   sessionId: string,
-  agentRequestId: string
-): Promise<{ ok: true; text: string } | { ok: false; stopped?: boolean; message: string }> {
+  agentRequestId: string,
+  generalTask: boolean
+): Promise<{ ok: true; text: string } | { ok: false; stopped?: boolean; blocked?: boolean; message: string }> {
   const wsSettings = await getWorkspaceSettings(orca, workspaceId).catch(() => null)
   const timeoutMs = wsSettings ? Math.max(60_000, Math.min(15 * 60_000, wsSettings.collabTimeoutMinutes * 60_000)) : AGENT_WAIT_TIMEOUT_MS
   const deadline = Date.now() + timeoutMs
@@ -410,6 +448,21 @@ async function waitForSceneAAgentCompletion(
     const read = await readAgent(orca, { workspaceId, agentSessionId: sessionId, limit: 20 }).catch(() => null)
     if (!read || !read.ok) continue
     const state = (read.agentState || read.state || '').toLowerCase()
+    if (generalTask) {
+      // For write-capable R&D tasks, a permission/approval wait must NEVER be reported as success.
+      if ((state === 'blocked' || state === 'waiting') && read.messages.length > 0) {
+        return {
+          ok: false,
+          blocked: true,
+          message: '独立 Agent 正在等待用户审批或权限受阻，未判定完成；结果不会自动回传，也不会自动重新执行任务。'
+        }
+      }
+      if (state === 'done' && read.messages.length > 0) {
+        const latest = read.messages[read.messages.length - 1]
+        if (latest && latest.text.trim()) return { ok: true, text: latest.text.trim() }
+      }
+      continue
+    }
     if ((state === 'done' || state === 'waiting' || state === 'idle') && read.messages.length > 0) {
       const latest = read.messages[read.messages.length - 1]
       if (latest && latest.text.trim()) {
@@ -417,7 +470,7 @@ async function waitForSceneAAgentCompletion(
       }
     }
   }
-  return { ok: false, message: '等待独立调查 Agent 完成超时（5 分钟）。' }
+  return { ok: false, message: '等待独立 Agent 完成超时。' }
 }
 
 export async function approvePendingReverseTask(
@@ -446,13 +499,24 @@ export async function approvePendingReverseTask(
   // Check outbound policy upfront before launching Agent
   const policyPrecheck = await enforceWorkspaceOutboundPolicy(orca, { workspaceId, text: 'precheck' })
   if (!policyPrecheck.ok) {
-    return jsonSafe({ ok: false, task, message: policyPrecheck.message ?? '工作区对外传输授权未开启，无法回传结果。' })
+    const msg = policyPrecheck.message ?? '工作区对外传输授权未开启，无法回传结果。'
+    const blockedAt = Date.now()
+    await patchCollabRecord(orca, workspaceId, agentRequestId, (prev) => ({
+      ...prev,
+      updatedAt: blockedAt,
+      steps: [...prev.steps, { at: blockedAt, label: `对外发送授权检查未通过，未启动 Agent：${sanitizeCollabSummary(msg)}` }],
+      debug: { ...prev.debug, errorCode: policyPrecheck.errorCode ?? 'outbound_policy_denied', detail: msg }
+    })).catch(() => undefined)
+    return jsonSafe({ ok: false, task, message: msg })
   }
 
   const bindings = await listReverseBindings(orca, workspaceId)
   const binding = bindings.find((b) => b.sessionUrl === task.sessionUrl)
   const targetAgentId = task.targetAgentId || binding?.targetAgentId || 'claude'
   const targetModel = task.targetModel || binding?.targetModel
+  const isGeneralTask = task.type === 'general_task'
+  const taskLabel = isGeneralTask ? '研发任务' : '只读调查'
+  const participant = formatAgentDisplay(targetAgentId, targetModel)
 
   const lock = acquireSessionLock({ owner: 'reverse', pageId: task.browserPageId, url: task.sessionUrl })
   if (!lock.ok) {
@@ -473,13 +537,24 @@ export async function approvePendingReverseTask(
     })
 
     if ((launchRes.status !== 'launched' && launchRes.status !== 'partial') || !launchRes.sessionId) {
+      const failedAt = Date.now()
       const failed: ReverseTaskRecord = {
         ...task,
         status: 'failed',
-        message: `启动独立调查 Agent 失败：${launchRes.message}`,
-        updatedAt: Date.now()
+        message: `启动独立${taskLabel} Agent 失败：${launchRes.message}`,
+        updatedAt: failedAt
       }
       await upsertReverseTask(orca, failed)
+      await patchCollabRecord(orca, workspaceId, agentRequestId, (prev) => ({
+        ...prev,
+        status: 'failed',
+        statusText: collabStatusText('failed', participant),
+        updatedAt: failedAt,
+        endedAt: failedAt,
+        durationMs: Math.max(0, failedAt - prev.startedAt),
+        steps: [...prev.steps, { at: failedAt, label: `启动独立 Agent 失败：${sanitizeCollabSummary(launchRes.message || '未知错误')}` }],
+        debug: { ...prev.debug, errorCode: launchRes.errorCode ?? 'agent_launch_failed', detail: launchRes.message }
+      })).catch(() => undefined)
       return jsonSafe({ ok: false, task: failed, message: failed.message! })
     }
 
@@ -490,11 +565,10 @@ export async function approvePendingReverseTask(
       targetAgentId,
       ...(targetModel ? { targetModel } : {}),
       launchedSessionId: sessionId,
-      message: `已启动独立只读调查 Agent（${targetAgentId}${targetModel ? ` / ${targetModel}` : ''}，会话 ${sessionId.slice(0, 8)}），等待完成中...`,
+      message: `已启动独立${taskLabel} Agent（${targetAgentId}${targetModel ? ` / ${targetModel}` : ''}，会话 ${sessionId.slice(0, 8)}），等待完成中...`,
       updatedAt: Date.now()
     }
     await upsertReverseTask(orca, running)
-    const participant = formatAgentDisplay(targetAgentId, targetModel)
     await patchCollabRecord(orca, workspaceId, agentRequestId, (prev) => ({
       ...prev,
       participantLabel: participant,
@@ -504,7 +578,7 @@ export async function approvePendingReverseTask(
       status: 'agent_investigating',
       statusText: collabStatusText('agent_investigating', participant),
       updatedAt: Date.now(),
-      steps: [...prev.steps, { at: Date.now(), label: `用户已确认，${participant} 开始只读调查` }]
+      steps: [...prev.steps, { at: Date.now(), label: `用户已确认，${participant} 开始${isGeneralTask ? '执行研发任务' : '只读调查'}` }]
     })).catch(() => undefined)
     registerActiveSceneAAgent({
       agentRequestId,
@@ -516,7 +590,7 @@ export async function approvePendingReverseTask(
     })
 
     try {
-      const wait = await waitForSceneAAgentCompletion(orca, workspaceId, sessionId, agentRequestId)
+      const wait = await waitForSceneAAgentCompletion(orca, workspaceId, sessionId, agentRequestId, isGeneralTask)
       if (!wait.ok) {
         const finalStatus: ReverseTaskRecord['status'] = wait.stopped ? 'agent_still_running' : 'failed'
         const updated: ReverseTaskRecord = {
@@ -537,8 +611,18 @@ export async function approvePendingReverseTask(
           updatedAt: now,
           endedAt: now,
           durationMs: Math.max(0, now - prev.startedAt),
-          steps: [...prev.steps, { at: now, label: wait.stopped ? '已停止回传，但独立 Agent 仍在运行' : '调查未完成' }],
-          debug: { ...prev.debug, detail: updated.message }
+          steps: [
+            ...prev.steps,
+            {
+              at: now,
+              label: wait.stopped
+                ? '已停止回传，但独立 Agent 仍在运行'
+                : wait.blocked
+                  ? '独立 Agent 等待用户审批或权限受阻，未判定完成'
+                  : `${taskLabel}未完成`
+            }
+          ],
+          debug: { ...prev.debug, ...(wait.blocked ? { errorCode: 'agent_approval_blocked' } : {}), detail: updated.message }
         })).catch(() => undefined)
         return jsonSafe({ ok: false, task: updated, message: updated.message! })
       }
@@ -546,19 +630,30 @@ export async function approvePendingReverseTask(
       // Enforce outbound policy on the Agent's reply before sending to ChatGPT
       const outCheck = await enforceWorkspaceOutboundPolicy(orca, { workspaceId, text: wait.text })
       if (!outCheck.ok) {
+        const blockedAt = Date.now()
         const blocked: ReverseTaskRecord = {
           ...running,
           status: 'rejected',
-          message: `Agent 调查完成，但结果未通过对外传输安全校验：${outCheck.message}`,
-          updatedAt: Date.now()
+          message: `Agent ${taskLabel}完成，但结果未通过对外传输安全校验：${outCheck.message}`,
+          updatedAt: blockedAt
         }
         await upsertReverseTask(orca, blocked)
+        await patchCollabRecord(orca, workspaceId, agentRequestId, (prev) => ({
+          ...prev,
+          status: 'rejected',
+          statusText: '回传未通过安全校验',
+          updatedAt: blockedAt,
+          endedAt: blockedAt,
+          durationMs: Math.max(0, blockedAt - prev.startedAt),
+          steps: [...prev.steps, { at: blockedAt, label: '结果未通过对外传输安全校验，未自动回传' }],
+          debug: { ...prev.debug, errorCode: outCheck.errorCode ?? 'outbound_policy_denied', detail: outCheck.message }
+        })).catch(() => undefined)
         return jsonSafe({ ok: false, task: blocked, message: blocked.message! })
       }
 
       const replyToChatGpt = [
         `[AWP/1 agent_reply_for="${agentRequestId}" parent_id="${task.parentRequestId}" status="completed"]`,
-        '以下是本地 Agent 完成只读调查后整理的结果（经用户确认与安全脱敏检查）：',
+        `以下是本地 Agent 完成${taskLabel}后整理的结果（经用户确认与安全脱敏检查）：`,
         '',
         wait.text
       ].join('\n')
@@ -575,20 +670,31 @@ export async function approvePendingReverseTask(
       })
 
       if (sendRes.status !== 'success' || sendRes.send?.status !== 'sent') {
+        const failedAt = Date.now()
         const sendFailed: ReverseTaskRecord = {
           ...running,
           status: 'failed',
-          message: `Agent 调查完成，但回传 ChatGPT 失败：${sendRes.message}`,
-          updatedAt: Date.now()
+          message: `Agent ${taskLabel}完成，但回传 ChatGPT 失败：${sendRes.message}`,
+          updatedAt: failedAt
         }
         await upsertReverseTask(orca, sendFailed)
+        await patchCollabRecord(orca, workspaceId, agentRequestId, (prev) => ({
+          ...prev,
+          status: 'failed',
+          statusText: collabStatusText('failed', participant),
+          updatedAt: failedAt,
+          endedAt: failedAt,
+          durationMs: Math.max(0, failedAt - prev.startedAt),
+          steps: [...prev.steps, { at: failedAt, label: `结果回传 ChatGPT 失败：${sanitizeCollabSummary(sendRes.message || '未知错误')}` }],
+          debug: { ...prev.debug, errorCode: sendRes.errorCode ?? 'send_failed', detail: sendRes.message }
+        })).catch(() => undefined)
         return jsonSafe({ ok: false, task: sendFailed, message: sendFailed.message! })
       }
 
       const completed: ReverseTaskRecord = {
         ...running,
         status: 'completed',
-        message: '独立 Agent 已完成只读调查，结果已安全回传至 ChatGPT。',
+        message: `独立 Agent 已完成${taskLabel}，结果已安全回传至 ChatGPT。`,
         updatedAt: Date.now()
       }
       await upsertReverseTask(orca, completed)
@@ -600,7 +706,7 @@ export async function approvePendingReverseTask(
         updatedAt: doneAt,
         endedAt: doneAt,
         durationMs: Math.max(0, doneAt - prev.startedAt),
-        steps: [...prev.steps, { at: doneAt, label: `${participant} 已完成调查并将结果回传至 ChatGPT` }]
+        steps: [...prev.steps, { at: doneAt, label: `${participant} 已完成${taskLabel}并将结果回传至 ChatGPT` }]
       })).catch(() => undefined)
       return jsonSafe({ ok: true, task: completed, message: completed.message! })
     } finally {
@@ -644,7 +750,7 @@ export async function rejectPendingReverseTask(
     durationMs: Math.max(0, now - prev.startedAt),
     steps: [...prev.steps, { at: now, label: '用户已拒绝本次协作请求' }]
   })).catch(() => undefined)
-  return jsonSafe({ ok: true, task: rejected, message: '已拒绝该反向调查请求。' })
+  return jsonSafe({ ok: true, task: rejected, message: '已拒绝该反向任务请求。' })
 }
 
 /**
@@ -662,10 +768,16 @@ export async function fillReverseProtocolHint(
   if (!workspaceId || !browserPageId || !sessionUrl) {
     return jsonSafe({ ok: false, errorCode: 'invalid_params', message: '请先选择有效的 ChatGPT 对话。' })
   }
-  const hint = [
-    '如果你在回答过程中需要查看我的本地项目目录、技术栈或现有代码，请使用以下格式向本地 Agent 发起只读协助请求（由我确认后再执行）：',
-    buildReverseRequestProtocolBlock('user', 3).trim()
-  ].join('\n\n')
+  let hint: string
+  try {
+    hint = await loadAwbChatGPTInstructions()
+  } catch (err) {
+    return jsonSafe({
+      ok: false,
+      errorCode: 'instructions_unavailable',
+      message: `读取完整协作说明失败：${err instanceof Error ? err.message : String(err)}`
+    })
+  }
   const res = await backfillToAi(orca, {
     workspaceId,
     target: { browserPageId, url: sessionUrl },
@@ -691,7 +803,7 @@ export async function fillReverseProtocolHint(
   if (existing) {
     await upsertReverseBinding(orca, { ...existing, protocolInitializedAt: Date.now(), updatedAt: Date.now() })
   }
-  return jsonSafe({ ok: true, message: '已将协作说明填入 ChatGPT 输入框（未自动发送），请确认后手动发送。' })
+  return jsonSafe({ ok: true, message: '已将完整协作说明填入 ChatGPT 输入框（未自动发送），请确认后手动发送。' })
 }
 
 /**

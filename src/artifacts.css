@@ -248,6 +248,35 @@ select option,
   flex: 1 1 110px;
 }
 
+.collab-confirm-task {
+  font-size: 12px;
+  color: var(--text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  max-height: 320px;
+  overflow: auto;
+}
+
+.awb-instructions-pre {
+  margin: 8px 0 0;
+  padding: 9px 10px;
+  border-radius: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font: 11.5px/1.55 var(--orca-font-mono, "Cascadia Code", Consolas, monospace);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 58vh;
+  overflow: auto;
+  user-select: text;
+}
+
 .collab-summary {
   font-size: 12px;
   color: var(--text);

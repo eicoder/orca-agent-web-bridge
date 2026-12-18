@@ -1305,7 +1305,23 @@ const reverseView = document.getElementById('reverse-view')
       getWorkspaceName: () => context?.displayName || scope?.workspace?.name || '当前工作区',
       getChatGptTabs: () => aiTabs(),
       openSettings: () => void openSettingsDialog(),
-      refreshScope: async () => { await refreshScope(false) }
+      refreshScope: async () => { await refreshScope(false) },
+      showDetail: (title, kind, html, actions) => {
+        showDetail(title, kind, html)
+        if (actions && actions.length > 0) {
+          $('detail-actions').hidden = false
+          $('detail-actions').innerHTML = actions
+            .map((a, idx) => `<button class="button ${a.primary ? 'primary' : 'secondary'}" data-rev-modal-act="${idx}">${escape(a.label)}</button>`)
+            .join('')
+          actions.forEach((a, idx) => {
+            const btn = $('detail-actions').querySelector<HTMLButtonElement>(`[data-rev-modal-act="${idx}"]`)
+            if (btn) btn.onclick = a.onClick
+          })
+        }
+      },
+      closeDetail: () => {
+        if (dialog('detail-dialog').open) dialog('detail-dialog').close()
+      }
     })
   : null
 $('tab-handoff').onclick = () => {

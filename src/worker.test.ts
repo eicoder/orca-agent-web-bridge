@@ -1051,3 +1051,117 @@ test('P07.3B.1 restores workbench and workspace-scoped data across Orca workspac
   assert.equal(data[instanceKey(otherLegacyId)].replyDraft, 'other workspace draft')
   await worker.deactivate()
 })
+
+test('P07.4A.0 workspace alias migration refuses ambiguous/mismatched identities (no wrong authorization inheritance)', async () => {
+  const legacyId = 'repo-legacy::E:/project/a'
+  const currentId = 'identity:wt2:local:new-instance'
+  const legacyPolicyKey = `bridge.policy.v1:outbound:${encodeURIComponent(legacyId)}`
+  const legacySettingsKey = `bridge.settings.v1:${encodeURIComponent(legacyId)}`
+  const makeStorage = () => ({
+    ...migrationDoneStorage(),
+    [instanceKey(legacyId)]: {
+      schemaVersion: 1,
+      workspaceId: legacyId,
+      createdAt: 10,
+      selectedChatGpt: null,
+      selectedAgentSessionId: null,
+      promptDraft: '',
+      replyDraft: 'legacy draft',
+      mode: 'dispatch',
+      attachments: [],
+      lastDispatch: null,
+      lastBackfill: null
+    },
+    [legacyPolicyKey]: {
+      schemaVersion: 1,
+      workspaceId: legacyId,
+      mode: 'allow_attachments',
+      maxOutboundChars: 30000,
+      redactCheck: true,
+      updatedAt: 11
+    },
+    [legacySettingsKey]: {
+      schemaVersion: 1,
+      workspaceId: legacyId,
+      defaultAgentId: 'claude',
+      defaultModel: 'legacy-model',
+      maxReverseRounds: 3,
+      collabTimeoutMinutes: 10,
+      updatedAt: 12
+    },
+    'bridge.collab.v1:records': [{ id: 'legacy-rec', workspaceId: legacyId, status: 'completed', steps: [] }],
+    'bridge.reverse.v1:bindings': [
+      {
+        schemaVersion: 1,
+        workspaceId: legacyId,
+        sessionUrl: 'https://chatgpt.com/c/legacy',
+        browserPageId: 'page-legacy',
+        targetAgentId: 'claude',
+        enabled: true,
+        executionMode: 'confirm_only',
+        maxRounds: 3,
+        baselineTurnKeys: [],
+        createdAt: 1,
+        updatedAt: 2
+      }
+    ]
+  })
+
+  // Case 1: two workspaces share the same normalized path -> ambiguous identity, inherit nothing
+  const hostAmbiguous = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    storage: makeStorage() as never,
+    results: {
+      'workspace.list': {
+        workspaces: [
+          { id: currentId, kind: 'worktree', name: 'A', project: 'a', projectId: 'repo:repo-legacy', path: 'E:/project/a', branch: 'main', hostId: 'local' },
+          { id: 'identity:wt2:remote:other', kind: 'worktree', name: 'A2', project: 'a', projectId: 'repo:repo-legacy', path: 'E:/project/a', branch: 'main', hostId: 'ssh:remote' }
+        ],
+        truncated: false
+      },
+      'workspace.readContext': { workspaceId: currentId, branch: 'main', displayName: 'A', terminals: [] }
+    }
+  })
+  const workerAmbiguous = await mountWorker(main, { host: hostAmbiguous })
+  await workerAmbiguous.request('bridge.workspace.context')
+  assert.equal((await workerAmbiguous.request('bridge.instance.get', { workspaceId: currentId })).instance, null)
+  const ambData = hostAmbiguous.data().storage as Record<string, any>
+  assert.equal(ambData[`bridge.policy.v1:outbound:${encodeURIComponent(currentId)}`], undefined)
+  assert.equal(ambData[`bridge.settings.v1:${encodeURIComponent(currentId)}`], undefined)
+  assert.equal(ambData['bridge.reverse.v1:bindings'][0].workspaceId, legacyId)
+  await workerAmbiguous.deactivate()
+
+  // Case 2: repoId mismatch -> cannot confirm identity, do not inherit legacy outbound authorization
+  const hostMismatch = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    storage: makeStorage() as never,
+    results: {
+      'workspace.list': {
+        workspaces: [
+          { id: currentId, kind: 'worktree', name: 'A', project: 'a', projectId: 'repo:different-repo', path: 'E:/project/a', branch: 'main', hostId: 'local' }
+        ],
+        truncated: false
+      },
+      'workspace.readContext': { workspaceId: currentId, branch: 'main', displayName: 'A', terminals: [] }
+    }
+  })
+  const workerMismatch = await mountWorker(main, { host: hostMismatch })
+  await workerMismatch.request('bridge.workspace.context')
+  const mismData = hostMismatch.data().storage as Record<string, any>
+  assert.equal(mismData[`bridge.policy.v1:outbound:${encodeURIComponent(currentId)}`], undefined)
+  assert.equal(mismData['bridge.collab.v1:records'][0].workspaceId, legacyId)
+  await workerMismatch.deactivate()
+})
+
+test('P07.4A.0 exposes full collaboration instructions via panel handler', async () => {
+  const host = hostFor()
+  const worker = await mountWorker(main, { host })
+  const res = await worker.request('bridge.reverse.getInstructions', { workspaceId: wsA })
+  assert.equal(res.ok, true)
+  assert.equal(res.protocolVersion, 'AWP/1')
+  assert.equal(res.instructions.includes('/awb'), true)
+  assert.equal(res.instructions.includes('AWP_AGENT_REQUEST_START'), true)
+  assert.equal(res.instructions.includes('general_task'), true)
+  await worker.deactivate()
+})
+

@@ -23,6 +23,13 @@ export interface ReverseViewHost {
   getChatGptTabs(): AiTabInfo[]
   refreshScope(): Promise<void>
   openSettings(): void
+  showDetail(
+    title: string,
+    kind: string,
+    html: string,
+    actions?: { label: string; primary?: boolean; onClick: () => void }[]
+  ): void
+  closeDetail(): void
 }
 
 export interface ReverseViewController {
@@ -39,6 +46,20 @@ const POLICY_LABELS: Record<OutboundPolicyMode, string> = {
   deny_all: '默认禁止对外发送',
   text_only: '仅允许发送脱敏文本',
   allow_attachments: '允许发送文本和非敏感附件'
+}
+
+const TASK_TYPE_LABELS: Record<string, string> = {
+  inspect_structure: '只读调查：项目结构',
+  inspect_tech_stack: '只读调查：技术栈',
+  find_implementation: '只读调查：实现定位',
+  analyze_code: '只读调查：代码分析',
+  gather_context: '只读调查：补充上下文',
+  provide_artifact: '只读调查：提供产物信息',
+  general_task: '通用研发任务（可修改文件/执行命令/运行测试）'
+}
+
+function taskTypeLabel(type: string): string {
+  return TASK_TYPE_LABELS[type] || type || '未知任务'
 }
 
 function formatTime(ts: number): string {
@@ -65,6 +86,51 @@ function badgeTone(status: CollabRecord['status']): string {
   return ''
 }
 
+function copyViaExecCommand(text: string): boolean {
+  // Run synchronously inside the click handler so user activation is still valid in Orca's plugin frame.
+  try {
+    const active = document.activeElement as HTMLElement | null
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;'
+    document.body.appendChild(ta)
+    ta.focus()
+    ta.select()
+    ta.setSelectionRange(0, text.length)
+    let ok = false
+    try {
+      ok = document.execCommand('copy')
+    } catch {
+      ok = false
+    }
+    document.body.removeChild(ta)
+    if (active && typeof active.focus === 'function') {
+      try {
+        active.focus()
+      } catch {
+        // ignore
+      }
+    }
+    return ok
+  } catch {
+    return false
+  }
+}
+
+async function copyTextBestEffort(text: string): Promise<boolean> {
+  if (copyViaExecCommand(text)) return true
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Clipboard API may be denied in the plugin frame; execCommand was already attempted above.
+  }
+  return false
+}
+
 function isTerminal(status: CollabRecord['status']): boolean {
   return (
     status === 'completed' ||
@@ -89,6 +155,7 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
   let feedback = ''
   let feedbackTone: '' | 'error' | 'success' | 'warning' = ''
   let pollTimer: ReturnType<typeof setInterval> | null = null
+  let cachedInstructions: string | null = null
 
   function setFeedback(text: string, tone: '' | 'error' | 'success' | 'warning' = '') {
     feedback = text
@@ -97,6 +164,19 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
 
   function currentChatGptTabs(): AiTabInfo[] {
     return host.getChatGptTabs().filter((t) => t.platform === 'chatgpt' && t.kind === 'conversation')
+  }
+
+  async function fetchInstructions(): Promise<string> {
+    if (cachedInstructions) return cachedInstructions
+    const res = await host.request<{
+      ok: boolean
+      protocolVersion: string
+      instructions: string
+      message?: string
+    }>('bridge.reverse.getInstructions', { workspaceId: host.getWorkspaceId() })
+    if (!res.ok || !res.instructions) throw new Error(res.message || '读取完整协作说明失败。')
+    cachedInstructions = res.instructions
+    return res.instructions
   }
 
   async function loadModels(agentId: string) {
@@ -263,13 +343,17 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
                   : ''
             }
           </div>
+          <div class="collab-actions">
+            <button id="rev-view-instructions" class="art-btn" type="button" title="查看与插件解析器一致的完整协作规范与协议">查看完整协作说明</button>
+            <button id="rev-copy-instructions" class="art-btn" type="button" title="复制完整协作说明，可粘贴到 ChatGPT 项目指令或对话中">复制完整协作说明</button>
+          </div>
           ${binding?.pausedReason ? `<div class="art-feedback warning">${esc(binding.pausedReason)}</div>` : ''}
           ${
             binding?.enabled
               ? binding.protocolInitializedAt
-                ? '<div class="settings-hint">协作状态：监听已开启 · 已填入过协作说明（长对话若失效可点击「重新填入说明」）。</div>'
-                : '<div class="art-feedback warning">监听已开启，但尚未向 ChatGPT 填入协作说明。请点击上方「填入协作说明」并发送给 ChatGPT，它才能按格式发起协助请求。</div>'
-              : '<div class="settings-hint">开启后，ChatGPT 提出本地调查请求时会先弹出确认卡片；Agent 主动调用 ChatGPT 时无需开启此项。</div>'
+                ? '<div class="settings-hint">协作状态：监听已开启 · 已填入完整协作说明（长对话若失效可重新填入，或复制到 ChatGPT 项目指令中并通过 `/awb <任务>` 触发）。</div>'
+                : '<div class="art-feedback warning">监听已开启，但尚未向 ChatGPT 提供协作说明。请点击上方「填入协作说明」，或复制完整说明到 ChatGPT 项目指令/对话中；之后使用 `/awb <任务>` 显式触发。</div>'
+              : '<div class="settings-hint">开启后，ChatGPT 使用 `/awb <任务>` 显式触发本地任务请求时会先弹出确认卡片；普通聊天与协议示例不会触发。Agent 主动调用 ChatGPT 时无需开启此项。</div>'
           }
         </div>
       </details>
@@ -281,16 +365,25 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
                 (t) => `
           <section class="collab-card confirm-card">
             <div class="collab-card-head">
-              <span class="collab-title">待你确认的协助请求</span>
+              <span class="collab-title">待你确认的本地任务</span>
               <span class="collab-badge warning">等待确认</span>
             </div>
-            <div class="collab-summary">${esc(t.task)}</div>
             <div class="collab-meta">
-              <span>发起方：ChatGPT</span>
+              <span>类型：${esc(taskTypeLabel(t.type))}</span>
+              <span>发起方：ChatGPT（/awb 显式触发）</span>
               <span>执行：${esc(t.targetAgentId || selectedAgentId)}${t.targetModel ? ` · ${esc(t.targetModel)}` : ''}</span>
               <span>工作区：${esc(host.getWorkspaceName())}</span>
             </div>
-            <div class="settings-hint">确认前请核对任务内容：该 Agent 仍具备本地工具权限，请勿批准修改文件或敏感操作。</div>
+            <div class="collab-confirm-task" aria-label="完整任务内容">${esc(t.task)}</div>
+            ${
+              (t.contextNeeded && t.contextNeeded.length > 0) || (t.constraints && t.constraints.length > 0)
+                ? `<div class="collab-meta">
+                    ${t.contextNeeded && t.contextNeeded.length > 0 ? `<span>关注范围：${esc(t.contextNeeded.join('、'))}</span>` : ''}
+                    ${t.constraints && t.constraints.length > 0 ? `<span>约束：${esc(t.constraints.join('、'))}</span>` : ''}
+                  </div>`
+                : ''
+            }
+            <div class="settings-hint">确认前请核对以上完整任务内容。确认后才会启动独立 Agent；该 Agent 保留自身工具权限与审批机制，请勿批准不需要或不确定的操作。</div>
             <div class="collab-actions">
               <button class="art-btn primary" data-rev-approve="${esc(t.agentRequestId)}" type="button">确认执行</button>
               <button class="art-btn danger" data-rev-reject="${esc(t.agentRequestId)}" type="button">拒绝</button>
@@ -441,6 +534,54 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
         render()
       }
     })
+    root.querySelector<HTMLButtonElement>('#rev-view-instructions')?.addEventListener('click', async () => {
+      try {
+        const text = await fetchInstructions()
+        host.showDetail(
+          '完整协作说明',
+          'AWB CHATGPT INSTRUCTIONS',
+          `<p class="settings-hint">协议版本 AWP/1，与插件实际解析器一致。可直接复制到 ChatGPT 项目指令中，或发送给 ChatGPT；开启协作不会自动发送说明。</p><pre class="awb-instructions-pre">${esc(text)}</pre>`,
+          [
+            {
+              label: '复制完整说明',
+              primary: true,
+              onClick: () => {
+                void (async () => {
+                  const ok = await copyTextBestEffort(text)
+                  setFeedback(ok ? '已复制完整协作说明。' : '复制失败，请手动选择说明文本复制。', ok ? 'success' : 'error')
+                  host.closeDetail()
+                  render()
+                })()
+              }
+            }
+          ]
+        )
+      } catch (err) {
+        setFeedback(`读取完整协作说明失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+        render()
+      }
+    })
+    root.querySelector<HTMLButtonElement>('#rev-copy-instructions')?.addEventListener('click', async () => {
+      try {
+        const text = await fetchInstructions()
+        const ok = await copyTextBestEffort(text)
+        if (ok) {
+          setFeedback('已复制完整协作说明，可粘贴到 ChatGPT 项目指令或对话中。', 'success')
+          render()
+        } else {
+          host.showDetail(
+            '完整协作说明',
+            'AWB CHATGPT INSTRUCTIONS',
+            `<p class="settings-hint">浏览器剪贴板不可用，请手动选择以下文本复制。</p><pre class="awb-instructions-pre">${esc(text)}</pre>`
+          )
+          setFeedback('复制失败，已打开完整说明，请手动选择文本复制。', 'warning')
+          render()
+        }
+      } catch (err) {
+        setFeedback(`读取完整协作说明失败：${err instanceof Error ? err.message : String(err)}`, 'error')
+        render()
+      }
+    })
     root.querySelector<HTMLButtonElement>('#rev-unbind')?.addEventListener('click', async () => {
       if (!activeTab) return
       try {
@@ -497,7 +638,7 @@ export function createReverseView(root: HTMLElement, host: ReverseViewHost): Rev
       btn.addEventListener('click', async () => {
         const id = btn.dataset.revApprove || ''
         btn.disabled = true
-        setFeedback('已确认，正在启动独立 Agent 进行只读调查…', '')
+        setFeedback('已确认，正在启动独立 Agent 执行任务…', '')
         render()
         try {
           const res = await host.request<{ ok: boolean; message: string }>(

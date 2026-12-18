@@ -51,7 +51,8 @@
 - **MCP 自动调用**：安装插件后自动注册 `agent-web-bridge` MCP 服务，本地 Agent 可调用 `get_capabilities`、`list_sessions`、`ask_web`、`complete_task`、`list_artifacts`、`download_artifact`。
 - **双向 AI 协作**：
   - **Agent 主导多轮调查**：`ask_web(allowReverseRequest: true)` 后，ChatGPT 可返回只读调查请求，原 Agent 通过 `complete_task` 延续同一会话。
-  - **ChatGPT 主动请求协助**：在用户显式开启协作的会话中识别请求，经用户人工确认后再执行本地调查并回传。
+  - **ChatGPT 主动委派本地任务（`/awb` 显式触发）**：在用户显式开启协作的会话中，仅当本轮最新用户消息以 `/awb <任务>` 开头时才识别 `AWP_AGENT_REQUEST`（保留六类只读调查，并新增 `general_task` 通用研发任务：代码开发、文件修改、问题修复、命令执行、测试验证等）；所有任务必须经用户查看完整内容并确认后才启动独立 Agent，完成后自动回传执行结果。普通聊天与协议示例不会触发。
+  - **完整协作说明**：协作配置区域提供「查看完整协作说明」「复制完整协作说明」及「填入协作说明」；完整规范同时提供为 [AWB-chatgpt-instructions.md](AWB-chatgpt-instructions.md)，可复制到 ChatGPT 项目指令中。
 - **统一设置与安全控制**：集中管理对外授权、默认 Agent/模型、默认下载目录、Skill 安装与环境检查。
 - **主题自适应品牌 Logo**：面板根据 Orca 当前主题自动切换正式 Logo 的明色/暗色版本，运行时切换主题无需重启。
 
@@ -162,9 +163,9 @@ AWB 通过轻量文本协议 **AWP/1**（Agent-Web Protocol）在 ChatGPT 回复
 2. **ChatGPT 处理**：ChatGPT 生成结果；若缺少本地上下文，可返回 `requires_action` 只读调查请求（仅在 `allowReverseRequest: true` 时）。
 3. **本地 Agent 补充调查**：原 Agent 完成只读调查后调用 `complete_task`，插件把结果续写回同一 ChatGPT 会话（默认最多 3 轮，上限 5 轮，共享总超时）。
 4. **结果与产物回传**：最终回复被解析为 Markdown/JSON/文本，并关联本轮生成的图片或文件元数据；需要落盘时由 Agent 调用 `download_artifact` 下载到工作区内指定目录。
-5. **ChatGPT 主动请求（另一方向）**：用户在「协作记录」中开启会话协作后，ChatGPT 的协助请求会进入待确认卡片；只有用户点击确认后，插件才会启动独立 Agent 执行只读调查并回传结果。
+5. **ChatGPT 主动委派（另一方向）**：用户在「协作记录」中开启会话协作并让 ChatGPT 获得协作规范后，仅当最新用户消息以 `/awb <任务>` 显式触发且回复包含合法 `AWP_AGENT_REQUEST` 时，请求会进入待确认卡片；用户查看完整任务内容并点击确认后，插件才启动独立 Agent 执行（只读调查或 `general_task` 研发任务），完成后自动回传「完成事项 / 修改内容 / 测试及验收结果 / 剩余问题 / 相关产物信息」，失败、拒绝、权限阻塞或回传失败均如实记录且不会自动重跑。
 
-> 说明：`confirm_only` 模式依赖用户人工确认，并不代表当前对结构化 Chat Agent 施加了跨平台强制只读沙箱；确认前请核对请求内容。
+> 说明：`confirm_only` 模式依赖用户人工确认，并不代表对结构化 Chat Agent 施加了跨平台强制只读沙箱；执行研发任务时 Agent 保留自身工具权限与审批机制，确认前请核对完整任务内容。完整协议与示例见 [AWB-chatgpt-instructions.md](AWB-chatgpt-instructions.md)。
 
 ---
 
@@ -223,7 +224,7 @@ Orca 支持用户自定义命令快捷键：可在 Orca 设置 → 键盘快捷�
 - **默认禁止对外发送**：每个未授权工作区默认为 `deny_all`，本地 Agent 与网页均无权自行修改授权，`confirmOutboundUpload: true` 也不能绕过用户授权。
 - **常见敏感凭据检测**：对外发送正文与回传内容前自动检测常见私钥、API Key、Token 等模式，并拦截 `.env`、`.pem`、`.key`、`.git` 等敏感路径；该检测为启发式规则，不能替代用户自行审查。
 - **工作区边界隔离**：上传与下载均严格校验真实路径与符号链接，禁止越界访问其他工作区。
-- **人工确认模式（`confirm_only`）**：ChatGPT 主动触发本地 Agent 始终需要用户确认；确认前请核对任务内容。
+- **人工确认模式（`confirm_only`）**：ChatGPT 主动委派本地任务（包括可修改文件/执行命令的 `general_task`）必须由 `/awb` 显式触发，且始终需要用户在面板查看完整任务内容后确认；确认前不会启动 Agent，Agent 保留自身工具权限与审批机制。
 - **本机 MCP 安全**：MCP 服务仅监听 `127.0.0.1` 随机端口，每次启动生成随机 Bearer Token，并绑定到当前工作区。
 - **隐私与零侵入**：不读取或导出浏览器 Cookie/Token，不调用 ChatGPT 私有 API，不修改 Orca 源码。
 
@@ -287,5 +288,6 @@ Copyright (c) 2026 eicoder
 - **主仓库**：https://github.com/eicoder/orca-agent-web-bridge
 - **中文文档**：[安装指南](docs/zh-CN/install.md) · [使用指南](docs/zh-CN/usage.md) · [实战示例](docs/zh-CN/examples.md) · [权限与安全](docs/zh-CN/security.md) · [常见问题](docs/zh-CN/faq.md)
 - **English Docs**: [Install](docs/en/install.md) · [Usage](docs/en/usage.md) · [Examples](docs/en/examples.md) · [Security](docs/en/security.md) · [FAQ](docs/en/faq.md)
+- **ChatGPT 协作规范**：[AWB-chatgpt-instructions.md](AWB-chatgpt-instructions.md)
 - **更新日志**：[CHANGELOG.md](CHANGELOG.md)
 - **安全说明**：[SECURITY.md](SECURITY.md)

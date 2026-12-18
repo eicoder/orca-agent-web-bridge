@@ -12,7 +12,7 @@ import { parseAwpResponse, parseAwpReverseRequest } from './parser.ts'
 import { buildAwpPrompt, generateAwpRequestId, isValidAwpRequestId } from './protocol-template.ts'
 import { inspectChatGptPreflight, resolveOrCreateChatGptSession } from './session-guard.ts'
 import { clampMaxReverseRounds, registerPendingSceneBTask } from '../reverse/service.ts'
-import { DEFAULT_COLLAB_TOTAL_TIMEOUT_MS } from '../reverse/types.ts'
+import { DEFAULT_COLLAB_TOTAL_TIMEOUT_MS, isReadOnlyReverseRequestType } from '../reverse/types.ts'
 import {
   collabStatusText,
   formatAgentDisplay,
@@ -385,6 +385,14 @@ export async function runAwpTask(ctx: AwpRuntimeContext, rawInput: unknown): Pro
             session: sessionMeta,
             attachments: attachmentSummaries
           })
+        }
+        if (!isReadOnlyReverseRequestType(revParsed.request.type)) {
+          return fail(
+            'failed',
+            'reverse_request_action_denied',
+            'AWP/1 双向协作仅允许六类只读调查；通用研发任务需由用户在 ChatGPT 中通过 /awb 显式触发并在面板确认后执行。',
+            { session: sessionMeta, attachments: attachmentSummaries }
+          )
         }
         const chainDeadlineAt = startedAt + collabTotalTimeoutMs
         const pendingAction = {

@@ -60,7 +60,7 @@ export function collabStatusText(status: CollabStatus, agentDisplay?: string): s
     case 'waiting_confirmation':
       return '等待用户确认'
     case 'agent_investigating':
-      return `${agentDisplay ? agentDisplay.split(' · ')[0] : '本地 Agent'} 正在调查项目`
+      return `${agentDisplay ? agentDisplay.split(' · ')[0] : '本地 Agent'} 正在执行本地任务`
     case 'sending_back':
       return '正在回传结果'
     case 'completed':
@@ -219,7 +219,7 @@ export async function migrateWorkspaceSettingsAlias(
   const existing = await orca.storage.get(targetKey)
   if (existing && typeof existing === 'object') return false
   const legacy = await orca.storage.get(settingsKey(fromWorkspaceId))
-  if (!legacy || typeof legacy !== 'object') return false
+  if (!legacy || typeof legacy !== 'object' || (legacy as Record<string, unknown>).workspaceId !== fromWorkspaceId) return false
   await orca.storage.set(targetKey, asJson({ ...(legacy as Record<string, unknown>), workspaceId: toWorkspaceId }))
   return true
 }

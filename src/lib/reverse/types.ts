@@ -15,7 +15,7 @@ export type {
   ReverseTaskRecord
 }
 
-export const ALLOWED_REVERSE_REQUEST_TYPES: readonly AwpReverseRequestType[] = [
+export const READ_ONLY_REVERSE_REQUEST_TYPES: readonly AwpReverseRequestType[] = [
   'inspect_structure',
   'inspect_tech_stack',
   'find_implementation',
@@ -23,6 +23,21 @@ export const ALLOWED_REVERSE_REQUEST_TYPES: readonly AwpReverseRequestType[] = [
   'gather_context',
   'provide_artifact'
 ] as const
+
+export const GENERAL_TASK_REQUEST_TYPE: AwpReverseRequestType = 'general_task'
+
+export const ALLOWED_REVERSE_REQUEST_TYPES: readonly AwpReverseRequestType[] = [
+  ...READ_ONLY_REVERSE_REQUEST_TYPES,
+  GENERAL_TASK_REQUEST_TYPE
+] as const
+
+export function isReadOnlyReverseRequestType(value: string): boolean {
+  return (READ_ONLY_REVERSE_REQUEST_TYPES as readonly string[]).includes(value)
+}
+
+export function isAllowedReverseRequestType(value: string): value is AwpReverseRequestType {
+  return (ALLOWED_REVERSE_REQUEST_TYPES as readonly string[]).includes(value)
+}
 
 export const DEFAULT_MAX_REVERSE_ROUNDS = 3
 export const HARD_MAX_REVERSE_ROUNDS = 5

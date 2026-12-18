@@ -34,6 +34,7 @@ import {
   DEFAULT_COLLAB_TOTAL_TIMEOUT_MS,
   DEFAULT_MAX_REVERSE_ROUNDS,
   HARD_MAX_REVERSE_ROUNDS,
+  isReadOnlyReverseRequestType,
   type PendingSceneBTask
 } from './types.ts'
 
@@ -225,6 +226,13 @@ export async function registerPendingSceneBTask(
   orca: OrcaWorkerApi,
   task: PendingSceneBTask
 ): Promise<{ ok: true } | { ok: false; errorCode: AwpErrorCode; message: string }> {
+  if (!isReadOnlyReverseRequestType(task.pendingAction.type)) {
+    return {
+      ok: false,
+      errorCode: 'reverse_request_action_denied',
+      message: 'AWP/1 双向协作仅允许六类只读调查；通用研发任务需由用户在 ChatGPT 中通过 /awb 显式触发并在面板确认后执行。'
+    }
+  }
   if (pendingSceneBTasks.has(task.agentRequestId)) {
     return {
       ok: false,
@@ -944,6 +952,14 @@ export async function completeReverseTask(
       if (!revParsed.ok || !revParsed.request) {
         await updateRecord('failed', revParsed.message ?? '反向请求格式无效或越权。')
         return fail(parentRequestId, 'failed', revParsed.errorCode ?? 'reverse_request_invalid', revParsed.message ?? '反向请求无效。', {
+          session: sessionMeta,
+          attachments: attachmentSummaries
+        })
+      }
+      if (!isReadOnlyReverseRequestType(revParsed.request.type)) {
+        const msg = 'AWP/1 双向协作仅允许六类只读调查；通用研发任务需由用户在 ChatGPT 中通过 /awb 显式触发并在面板确认后执行。'
+        await updateRecord('failed', msg)
+        return fail(parentRequestId, 'failed', 'reverse_request_action_denied', msg, {
           session: sessionMeta,
           attachments: attachmentSummaries
         })

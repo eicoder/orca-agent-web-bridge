@@ -100,7 +100,7 @@ async function main() {
   await cp(join(repoRoot, 'assets', 'screenshots'), join(outDir, 'assets', 'screenshots'), { recursive: true })
 
   // 5. Bilingual docs, license, changelog, security & gitignore
-  for (const file of ['README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', '.gitignore']) {
+  for (const file of ['README.md', 'README.en.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md', 'AWB-chatgpt-instructions.md', '.gitignore']) {
     await cp(join(repoRoot, file), join(outDir, file))
   }
   await cp(join(repoRoot, 'docs'), join(outDir, 'docs'), { recursive: true })
@@ -114,6 +114,7 @@ async function main() {
     'README.en.md',
     'CHANGELOG.md',
     'skills/agent-web-bridge/SKILL.md',
+    'AWB-chatgpt-instructions.md',
     'assets/icon/agent-web-bridge.svg',
     'assets/icon/agent-web-bridge-dark.svg',
     'assets/brand/social-preview.png',
