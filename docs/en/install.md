@@ -7,9 +7,9 @@
 
 ## Formal Installation
 
-### 1. Install from GitHub (Pending Push Verification)
+### 1. Install from GitHub
 
-> **Current status**: The source tree and `v1.0.0-rc.2` tag are audited and committed locally. Because GitHub push authentication is still pending, the remote repository is empty and **the command below has not been verified remotely yet**. Use the local release folder until the push is complete.
+> **Current status**: The repository and `v1.0.0-rc.2` tag have been pushed to GitHub. The command below has been verified to resolve the latest commit and reach the approval prompt; nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
 
 The repository root contains `orca-plugin.json`, so Orca can install it directly through its Git install mechanism—no manual download or packaging required:
 

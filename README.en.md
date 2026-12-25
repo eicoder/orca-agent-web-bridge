@@ -72,9 +72,9 @@
 
 ## 5. Installation
 
-### Option 1: Install from GitHub (Pending Push Verification)
+### Option 1: Install from GitHub
 
-> **Current status**: The source tree and `v1.0.0-rc.2` tag are audited and committed locally, but the remote repository has not received the push yet because GitHub authentication is pending. The command below follows Orca's official Git install mechanism but **remote installation has not been verified yet**. Until the push is complete, install from a local release folder (Option 2).
+> **Current status**: The repository and `v1.0.0-rc.2` tag have been pushed to GitHub. `orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.2` has been verified to resolve the latest commit and reach the approval prompt. Nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
 
 Requirements: Orca Desktop `>= 1.4.291` (verified on `1.4.311`, Windows).
 
@@ -236,7 +236,7 @@ See [docs/en/security.md](docs/en/security.md) and [SECURITY.md](SECURITY.md) fo
 
 | Target | Status | Notes |
 |---|---|---|
-| **Windows + Orca >= 1.4.291** | **Verified (local-folder formal install)** | Tested on Orca `1.4.311`; GitHub remote install awaits push authentication |
+| **Windows + Orca >= 1.4.291** | **Verified (local-folder formal install; GitHub install resolves to approval prompt)** | Tested on Orca `1.4.311`; GitHub install confirmed to resolve the `v1.0.0-rc.2` commit and reach the approval step |
 | **macOS / Linux** | **Pending verification** | Not yet tested end-to-end on real machines; not claimed as supported |
 | **Claude Code (with DeepSeek)** | **Verified** | MCP loop, artifact download, and multi-round bidirectional collaboration verified |
 | **Codex & other Agents** | **Pending verification** | Architecture is Agent/model-agnostic; Codex remains unverified |
