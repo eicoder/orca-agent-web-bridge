@@ -27,7 +27,14 @@
         <button class="icon-button" id="refresh-all-button" type="button" title="刷新会话与状态" aria-label="刷新会话与状态" data-icon="refresh"></button>
         <button class="icon-button" id="diagnostics-button" title="设置与工作区" aria-label="设置与工作区" data-icon="settings"></button>
       </div>
-      <div class="workspace-line"><span class="workspace-dot"></span><span id="workspace-context">正在连接工作区…</span></div>
+      <div class="workspace-line">
+        <button id="workspace-switcher" class="workspace-switcher" type="button" aria-haspopup="dialog" title="点击切换或锁定当前面板的工作区（多窗口时可手动指定）">
+          <span id="workspace-dot" class="workspace-dot"></span>
+          <span id="workspace-context">正在连接工作区…</span>
+          <span id="workspace-pin-badge" class="workspace-pin-badge" hidden>已锁定</span>
+          <span class="workspace-chevron" data-icon="chevron"></span>
+        </button>
+      </div>
       <nav class="view-switcher" role="tablist" aria-label="功能视图">
         <button id="tab-handoff" class="view-tab" role="tab" aria-selected="true" type="button">交接工作台</button>
         <button id="tab-artifacts" class="view-tab" role="tab" aria-selected="false" type="button">产物管理</button>

@@ -2404,6 +2404,7 @@ export async function executeBackfillOperation(
         attachments?: unknown
         send?: unknown
         operationId?: unknown
+        scopeMode?: unknown
       }
     | undefined
 ): Promise<BackfillResult> {
@@ -2457,6 +2458,7 @@ export async function backfillToChatGpt(
         attachments?: unknown
         send?: unknown
         operationId?: unknown
+        scopeMode?: unknown
       }
     | undefined
 ): Promise<BackfillResult> {

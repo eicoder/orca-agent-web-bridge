@@ -1165,3 +1165,43 @@ test('P07.4A.0 exposes full collaboration instructions via panel handler', async
   await worker.deactivate()
 })
 
+
+test('bound_worktree scopeMode bypasses main-window active check while still enforcing workspace allowlist', async () => {
+  const host = hostFor({ activeWorkspaceId: wsB })
+  const worker = await mountWorker(main, { host })
+  const readRes = await worker.request('bridge.agent.read', {
+    workspaceId: 'identity:missing-workspace',
+    agentSessionId: 'session-a-1234',
+    scopeMode: 'bound_worktree'
+  })
+  assert.equal(readRes.ok, false)
+  assert.equal(readRes.errorCode, 'workspace_not_found')
+
+  const sendRes = await worker.request('bridge.agent.send', {
+    workspaceId: 'identity:missing-workspace',
+    agentSessionId: 'session-a-1234',
+    text: 'hello',
+    scopeMode: 'bound_worktree'
+  })
+  assert.equal(sendRes.status, 'failed')
+  assert.equal(sendRes.errorCode, 'workspace_not_found')
+
+  const statusRes = await worker.request('bridge.agent.status', {
+    workspaceId: 'identity:missing-workspace',
+    agentSessionId: 'session-a-1234',
+    scopeMode: 'bound_worktree'
+  })
+  assert.equal(statusRes.ok, false)
+  assert.equal(statusRes.errorCode, 'workspace_not_found')
+
+  const backfillRes = await worker.request('bridge.browser.backfill', {
+    workspaceId: 'identity:missing-workspace',
+    target: { browserPageId: 'page-1', url: 'https://chatgpt.com/' },
+    text: 'hello',
+    attachments: [],
+    scopeMode: 'bound_worktree'
+  })
+  assert.equal(backfillRes.status, 'failed')
+  assert.equal(backfillRes.errorCode, 'workspace_not_found')
+  await worker.deactivate()
+})

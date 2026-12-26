@@ -2,6 +2,12 @@
 
 **Orca Agent Web Bridge（AWB）** 的所有重要变更均记录于此文件。
 
+## [1.0.0-rc.4] - 2026-12-26
+
+### 修复
+- **多窗口工作区串台**：顶部工作区栏支持点击切换与锁定目标工作区（按面板独立 `sessionStorage` 隔离，锁定后忽略主窗口 `workspace.changed` 事件）；后端 `sendAgent`、`readAgent`、`agentStatus` 补齐 `bound_worktree` 锁定模式支持，在保留工作区白名单与归属校验的前提下避免被主窗口上下文拦截。
+- **空白 Agent 会话引导**：Agent 会话空列表提示补充说明新建空白 Agent 需先发送首条消息激活后才会显示。
+
 ## [1.0.0-rc.3] - 2026-12-26
 
 ### 修复

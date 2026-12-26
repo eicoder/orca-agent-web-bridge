@@ -1105,19 +1105,36 @@ declare module 'orca' {
     }
     'bridge.agent.installed': { input: { workspaceId: string }; output: InstalledAgentsResult }
     'bridge.agent.launch': {
-      input: { workspaceId: string; agentId: string; prompt: string }
+      input: { workspaceId: string; agentId: string; prompt: string; scopeMode?: 'active_ui' | 'bound_worktree' }
       output: LaunchAgentResult
     }
     'bridge.agent.send': {
-      input: { workspaceId: string; agentSessionId: string; text: string; retryRequestId?: string }
+      input: {
+        workspaceId: string
+        agentSessionId: string
+        text: string
+        retryRequestId?: string
+        scopeMode?: 'active_ui' | 'bound_worktree'
+      }
       output: SendAgentResult
     }
     'bridge.agent.read': {
-      input: { workspaceId: string; agentSessionId: string; limit?: number }
+      input: {
+        workspaceId: string
+        agentSessionId: string
+        limit?: number
+        scopeMode?: 'active_ui' | 'bound_worktree'
+      }
       output: AgentReadResult
     }
     'bridge.agent.status': {
-      input: { workspaceId: string; agentSessionId: string; requestId?: string; timeoutSeconds?: number }
+      input: {
+        workspaceId: string
+        agentSessionId: string
+        requestId?: string
+        timeoutSeconds?: number
+        scopeMode?: 'active_ui' | 'bound_worktree'
+      }
       output: AgentStatusResult
     }
     'bridge.files.extract': {
@@ -1144,6 +1161,7 @@ declare module 'orca' {
         attachments: SelectedAttachment[]
         send?: boolean
         operationId?: string
+        scopeMode?: 'active_ui' | 'bound_worktree'
       }
       output: BackfillResult
     }

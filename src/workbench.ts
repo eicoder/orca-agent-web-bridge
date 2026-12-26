@@ -2,7 +2,8 @@
 import type {
   WorkspaceContext, WorkspaceInstance, ScopeResult, InstanceUpdatePatch, FileCandidate,
   SelectedAttachment, FilePreviewResult, BackfillResult, AgentReadResult, FileAuthorizeResult,
-  ExtractFilesResult, WorkspaceContextResult, InstanceGetResult, InstanceCreateResult, AiTabInfo,
+  ExtractFilesResult, WorkspaceContextResult, WorkspaceListResult, WorkspaceSummary,
+  InstanceGetResult, InstanceCreateResult, AiTabInfo,
   BackfillProgress, BackfillCancelResult, BackfillOperationStatusResult,
   BridgeSettingsResult, InstalledAgentsResult, AgentModelsResult, OutboundPolicyMode,
   ArtifactPickDownloadDirResult, EnvHealthCheckResult, SkillActionResult, SkillInstallScope
@@ -43,7 +44,28 @@ const saveHelp = '草稿与文件选择自动保存在当前工作区；不代�
 const selectable = (c: FileCandidate) => c.exists && c.isRegularFile && c.uploadable && !c.isDirectory && c.kind !== 'blocked'
 const dialog = (id: string) => $<HTMLDialogElement>(id)
 
+const PINNED_WORKSPACE_STORAGE_KEY = 'awb.pinnedWorkspaceId'
+function readPinnedWorkspaceId(): string | null {
+  try {
+    const value = window.sessionStorage.getItem(PINNED_WORKSPACE_STORAGE_KEY)
+    return value && value.trim() ? value.trim() : null
+  } catch {
+    return null
+  }
+}
+function writePinnedWorkspaceId(id: string | null) {
+  try {
+    if (id) window.sessionStorage.setItem(PINNED_WORKSPACE_STORAGE_KEY, id)
+    else window.sessionStorage.removeItem(PINNED_WORKSPACE_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors in restricted frames.
+  }
+}
+
 let context: WorkspaceContext | null = null
+let pinnedWorkspaceId: string | null = readPinnedWorkspaceId()
+let workspaceList: WorkspaceSummary[] = []
+let workspaceListLoading = false
 let instance: WorkspaceInstance | null = null
 let scope: ScopeResult | null = null
 let candidates: FileCandidate[] = []
@@ -68,7 +90,7 @@ let globalRefreshSeq = 0
 let globalFeedbackTimer: ReturnType<typeof setTimeout> | undefined
 let focusRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let source: { id: string; title: string; edited: boolean } | null = null
-let picker: 'agent' | 'gpt' = 'agent'
+let picker: 'agent' | 'gpt' | 'workspace' = 'agent'
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let extractTimer: ReturnType<typeof setTimeout> | undefined
 let saveQueue: Promise<void> = Promise.resolve()
@@ -194,6 +216,8 @@ function render() {
   $('workspace-name').title = [project, workspace !== project ? workspace : '', scope?.workspace?.path].filter(Boolean).join('\n')
   $('workspace-context').textContent = workspace
   $('workspace-context').title = [workspace, scope?.workspace?.path].filter(Boolean).join('\n')
+  syncWorkspacePinIndicator()
+  $<HTMLButtonElement>('workspace-switcher').disabled = Boolean(busy)
   document.title = `${project} · 交接工作台`
   $('source-name').textContent = agentName() || (instance.selectedAgentSessionId ? '来源会话已失效 · 重新选择' : '选择 Agent 会话')
   $('source-button').title = agentName() || '选择当前工作区的 Agent 会话'
@@ -299,6 +323,35 @@ function renderPreview() { $('reply-preview').innerHTML = instance?.replyDraft ?
 function currentWorkspaceId(): string {
   return instance?.workspaceId || context?.workspaceId || ''
 }
+function activeScopeMode(): { scopeMode: 'bound_worktree' } | Record<string, never> {
+  return pinnedWorkspaceId ? { scopeMode: 'bound_worktree' } : {}
+}
+function syncWorkspacePinIndicator() {
+  const pinned = Boolean(pinnedWorkspaceId)
+  const badge = document.getElementById('workspace-pin-badge')
+  if (badge) badge.hidden = !pinned
+  const dot = document.getElementById('workspace-dot')
+  if (dot) dot.classList.toggle('is-pinned', pinned)
+}
+async function refreshWorkspaceList(): Promise<WorkspaceSummary[]> {
+  if (workspaceListLoading) return workspaceList
+  workspaceListLoading = true
+  renderRefreshButtons()
+  try {
+    const res = await request<WorkspaceListResult>('bridge.workspace.list')
+    workspaceList = Array.isArray(res?.workspaces) ? res.workspaces : []
+    if (dialog('session-dialog').open && picker === 'workspace') renderSessions()
+    return workspaceList
+  } catch (error) {
+    if (dialog('session-dialog').open && picker === 'workspace') {
+      $('session-footnote').textContent = `工作区列表读取失败：${sanitizeRefreshError(error)}`
+    }
+    return workspaceList
+  } finally {
+    workspaceListLoading = false
+    renderRefreshButtons()
+  }
+}
 function sanitizeRefreshError(error: unknown): string {
   let text = errorText(error)
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer <已脱敏>')
@@ -328,8 +381,9 @@ function renderRefreshButtons() {
   for (const id of ['refresh-source', 'refresh-target', 'refresh-sessions']) {
     const el = document.getElementById(id) as HTMLButtonElement | null
     if (!el) continue
-    el.disabled = refreshBusy || Boolean(busy) || !instance
-    const innerSpin = refreshing && !globalRefreshing
+    const isWorkspacePicker = id === 'refresh-sessions' && dialog('session-dialog').open && picker === 'workspace'
+    el.disabled = isWorkspacePicker ? workspaceListLoading || Boolean(busy) : (refreshBusy || Boolean(busy) || !instance)
+    const innerSpin = isWorkspacePicker ? workspaceListLoading : (refreshing && !globalRefreshing)
     el.classList.toggle('is-refreshing', innerSpin)
     el.setAttribute('aria-busy', String(innerSpin))
   }
@@ -444,22 +498,66 @@ async function refreshAll() {
     }
   }
 }
-function openPicker(kind: 'agent' | 'gpt') {
+function openPicker(kind: 'agent' | 'gpt' | 'workspace') {
   picker = kind
-  $('session-kind').textContent = kind === 'agent' ? 'SOURCE AGENT' : 'DESTINATION AI'
-  $('session-title').textContent = kind === 'agent' ? '选择来源 Agent' : '选择目标 AI 对话'
+  if (kind === 'workspace') {
+    $('session-kind').textContent = 'WORKSPACES'
+    $('session-title').textContent = '切换 / 锁定面板工作区'
+    $<HTMLInputElement>('session-search').placeholder = '搜索项目名或路径…'
+  } else {
+    $('session-kind').textContent = kind === 'agent' ? 'SOURCE AGENT' : 'DESTINATION AI'
+    $('session-title').textContent = kind === 'agent' ? '选择来源 Agent' : '选择目标 AI 对话'
+    $<HTMLInputElement>('session-search').placeholder = '搜索会话名称…'
+  }
   $<HTMLInputElement>('session-search').value = ''
   renderSessions()
   dialog('session-dialog').showModal()
   $<HTMLInputElement>('session-search').focus()
-  void refreshScope()
+  if (kind === 'workspace') void refreshWorkspaceList()
+  else void refreshScope()
 }
 function renderSessions() {
   const query = $<HTMLInputElement>('session-search').value.toLocaleLowerCase().trim()
+  if (picker === 'workspace') {
+    const followRow = {
+      id: '__follow_active__',
+      title: '跟随主窗口当前工作区（默认）',
+      meta: '单窗口使用时推荐；独立新窗口请手动选择下方具体项目',
+      selected: !pinnedWorkspaceId
+    }
+    const wsRows = workspaceList.map(w => ({
+      id: w.id,
+      title: w.project ? (w.name && w.name !== w.project ? `${w.project} · ${w.name}` : w.project) : (w.name || w.path),
+      meta: [w.branch ? `[${w.branch}]` : '', w.path].filter(Boolean).join(' '),
+      selected: pinnedWorkspaceId === w.id
+    }))
+    const filtered = [followRow, ...wsRows].filter(row => `${row.title} ${row.meta}`.toLocaleLowerCase().includes(query))
+    $('session-list').innerHTML = filtered.map(row => `<button class="session-option" title="${escape(`${row.title}\n${row.meta}`)}" aria-current="${row.selected}" data-session="${escape(row.id)}"><span class="session-symbol">${svg('bridge')}</span><span class="option-copy"><span class="option-title" title="${escape(row.title)}">${escape(row.title)}</span><span class="option-meta" title="${escape(row.meta)}">${escape(row.meta)}</span></span>${row.selected ? svg('check') : ''}</button>`).join('') || '<div class="list-empty">没有匹配的工作区，试试其他关键词。</div>'
+    $('session-footnote').textContent = workspaceListLoading
+      ? '正在加载工作区列表…'
+      : `${workspaceList.length} 个工作区 · 锁定仅对当前窗口面板生效`
+    $('session-list').querySelectorAll<HTMLElement>('[data-session]').forEach(el => el.onclick = () => {
+      if (busy) return
+      const chosen = el.dataset.session!
+      const nextPinned = chosen === '__follow_active__' ? null : chosen
+      const changed = pinnedWorkspaceId !== nextPinned
+      pinnedWorkspaceId = nextPinned
+      writePinnedWorkspaceId(nextPinned)
+      syncWorkspacePinIndicator()
+      dialog('session-dialog').close()
+      if (changed) {
+        void loadWorkspace().then(() => {
+          void artifactsView.onWorkspaceChanged()
+          void reverseView?.onWorkspaceChanged()
+        })
+      }
+    })
+    return
+  }
   const rows = picker === 'agent' ? agents().map(a => ({ id: a.orcaSessionId, title: a.title || '未命名会话', meta: a.agent, status: a.state, selected: a.orcaSessionId === instance?.selectedAgentSessionId }))
     : aiTabs().map(t => ({ id: t.browserPageId, title: t.label, meta: t.url, status: '', selected: t.browserPageId === instance?.selectedChatGpt?.browserPageId && t.url === instance?.selectedChatGpt?.url }))
   const filtered = rows.filter(row => `${row.title} ${row.meta}`.toLocaleLowerCase().includes(query))
-  $('session-list').innerHTML = filtered.map(row => `<button class="session-option" title="${escape(`${row.title}\n${row.meta}`)}" aria-current="${row.selected}" data-session="${escape(row.id)}"><span class="session-symbol ${picker === 'gpt' ? 'gpt' : ''}">${svg(picker === 'agent' ? 'agent' : 'chat')}</span><span class="option-copy"><span class="option-title" title="${escape(row.title)}">${escape(row.title)}</span><span class="option-meta" title="${escape(row.meta)}">${row.status ? `<span class="status-dot ${escape(row.status)}"></span>${escape(({ working: '执行中', done: '已结束', waiting: '等待中', blocked: '需处理' } as Record<string, string>)[row.status] || row.status)} · ` : ''}${escape(row.meta)}</span></span>${row.selected ? svg('check') : ''}</button>`).join('') || `<div class="list-empty">${query ? '没有匹配的会话，试试其他关键词。' : picker === 'agent' ? '当前工作区暂无 Chat Agent 会话。<br>先在 Orca 中打开 Agent，再刷新列表。' : '当前工作区暂无 AI 对话。<br>先在 Orca 浏览器打开 ChatGPT、DeepSeek、Kimi 或豆包的聊天页面，再刷新列表。'}</div>`
+  $('session-list').innerHTML = filtered.map(row => `<button class="session-option" title="${escape(`${row.title}\n${row.meta}`)}" aria-current="${row.selected}" data-session="${escape(row.id)}"><span class="session-symbol ${picker === 'gpt' ? 'gpt' : ''}">${svg(picker === 'agent' ? 'agent' : 'chat')}</span><span class="option-copy"><span class="option-title" title="${escape(row.title)}">${escape(row.title)}</span><span class="option-meta" title="${escape(row.meta)}">${row.status ? `<span class="status-dot ${escape(row.status)}"></span>${escape(({ working: '执行中', done: '已结束', waiting: '等待中', blocked: '需处理' } as Record<string, string>)[row.status] || row.status)} · ` : ''}${escape(row.meta)}</span></span>${row.selected ? svg('check') : ''}</button>`).join('') || `<div class="list-empty">${query ? '没有匹配的会话，试试其他关键词。' : picker === 'agent' ? '当前工作区暂无 Chat Agent 会话。<br>先在 Orca 中打开 Agent（新建的空白 Agent 需先发送一条消息激活），再刷新列表。' : '当前工作区暂无 AI 对话。<br>先在 Orca 浏览器打开 ChatGPT、DeepSeek、Kimi 或豆包的聊天页面，再刷新列表。'}</div>`
   $('session-footnote').textContent = `${rows.length} 个${picker === 'agent' ? ' Agent 会话' : ' AI 对话'} · 仅显示当前工作区`
   $('session-list').querySelectorAll<HTMLElement>('[data-session]').forEach(el => el.onclick = () => {
     if (!instance || busy) return
@@ -523,7 +621,7 @@ async function performFetch() {
   busy = 'fetch'; render(); notice('source-feedback')
   clearTimeout(extractTimer); extractSeq++
   try {
-    const result = await request<AgentReadResult>('bridge.agent.read', { workspaceId: t.id, agentSessionId: agent.orcaSessionId, limit: 50 })
+    const result = await request<AgentReadResult>('bridge.agent.read', { workspaceId: t.id, agentSessionId: agent.orcaSessionId, limit: 50, ...activeScopeMode() })
     if (!current(t)) return
     if (!result.ok) throw new Error(result.message || '获取回复失败')
     const latest = result.messages[0]
@@ -686,7 +784,7 @@ async function backfill(sendAfter = false) {
   backfillRequestStarted = true
   startProgressPolling(t.id, operationId)
   try {
-    const result = await request<BackfillResult>('bridge.browser.backfill', { workspaceId: t.id, target, text, attachments, send: sendRequested, operationId }, 180000)
+    const result = await request<BackfillResult>('bridge.browser.backfill', { workspaceId: t.id, target, text, attachments, send: sendRequested, operationId, ...activeScopeMode() }, 180000)
     if (!current(t)) return
     const uploaded = new Set(result.attachments.filter(a => a.status === 'uploaded').map(a => pathKey(a.path)))
     const sendConfirmed = !sendRequested || result.send?.status === 'sent'
@@ -706,18 +804,40 @@ async function backfill(sendAfter = false) {
   finally { if (current(t)) { resetBackfillOperationState(); busy = ''; backfillSendRequested = false; render() } }
 }
 
+async function resolveDesiredWorkspaceContext(): Promise<WorkspaceContext | null> {
+  if (pinnedWorkspaceId) {
+    const listRes = await request<WorkspaceListResult>('bridge.workspace.list')
+    workspaceList = Array.isArray(listRes?.workspaces) ? listRes.workspaces : []
+    const pinned = workspaceList.find(w => w.id === pinnedWorkspaceId)
+    if (pinned) {
+      return {
+        workspaceId: pinned.id,
+        branch: pinned.branch || '',
+        displayName: pinned.project || pinned.name || pinned.path,
+        terminals: []
+      }
+    }
+    // Pinned workspace no longer exists; fall back to the host active workspace.
+    pinnedWorkspaceId = null
+    writePinnedWorkspaceId(null)
+    syncWorkspacePinIndicator()
+  }
+  const result = await request<WorkspaceContextResult>('bridge.workspace.context')
+  return result.context
+}
+
 async function loadWorkspace(options: { skipScopeRefresh?: boolean; preserveRefreshLock?: boolean } = {}) {
   const seq = ++contextSeq
   try {
-    const result = await request<WorkspaceContextResult>('bridge.workspace.context')
+    const resolvedContext = await resolveDesiredWorkspaceContext()
     if (destroyed || seq !== contextSeq) return
-    if (result.context?.workspaceId && result.context.workspaceId === context?.workspaceId && instance) {
-      context = result.context; render(); return
+    if (resolvedContext?.workspaceId && resolvedContext.workspaceId === context?.workspaceId && instance) {
+      context = resolvedContext; render(); return
     }
     // Queue the old workspace's pending patch before replacing its identity.
     void flushSave()
     epoch++; scopeSeq++; extractSeq++; draftRevision++
-    context = result.context; instance = null; scope = null; candidates = []; source = null
+    context = resolvedContext; instance = null; scope = null; candidates = []; source = null
     resetBackfillOperationState()
     busy = ''; backfillSendRequested = false; filesBusy = false; pendingPatch = {}; saveError = false
     if (!options.preserveRefreshLock) {
@@ -760,6 +880,7 @@ function initialState(title: string, description: string, action?: string, onPre
   $('app').setAttribute('aria-busy', 'false')
   $('workspace-name').textContent = scope?.workspace?.project || context?.displayName || '未连接项目'
   $('workspace-context').textContent = context?.displayName || '未连接工作区'
+  syncWorkspacePinIndicator()
   $('initial-state').innerHTML = `<span class="brand-mark">${svg('bridge')}</span><h2>${escape(title)}</h2><p>${escape(description)}</p>${action ? `<button class="button secondary" id="initial-action">${escape(action)}</button>` : ''}`
   if (action) $('initial-action').onclick = () => { $<HTMLButtonElement>('initial-action').disabled = true; onPress?.() }
   syncViewVisibility()
@@ -1200,11 +1321,15 @@ async function openSettingsDialog() {
   }
 }
 
+$('workspace-switcher').onclick = () => { if (!busy) openPicker('workspace') }
 $('source-button').onclick = () => openPicker('agent')
 $('target-button').onclick = () => openPicker('gpt')
 $('session-search').oninput = renderSessions
 $('refresh-all-button').onclick = () => void refreshAll()
-$('refresh-sessions').onclick = () => void refreshScope()
+$('refresh-sessions').onclick = () => {
+  if (picker === 'workspace') void refreshWorkspaceList()
+  else void refreshScope()
+}
 $('refresh-source').onclick = () => void refreshScope(false)
 $('refresh-target').onclick = () => void refreshScope(false)
 $('fetch-button').onclick = () => void fetchReply()
@@ -1358,7 +1483,12 @@ window.addEventListener('focus', () => {
   }, 350)
 })
 window.addEventListener('pagehide', () => { void flushSave() })
-disposables.push(orca.on('workspace.changed', () => { void loadWorkspace(); void artifactsView.onWorkspaceChanged(); void reverseView?.onWorkspaceChanged() }))
+disposables.push(orca.on('workspace.changed', () => {
+  if (pinnedWorkspaceId) return
+  void loadWorkspace()
+  void artifactsView.onWorkspaceChanged()
+  void reverseView?.onWorkspaceChanged()
+}))
 disposables.push(orca.on('theme', (theme) => {
   const isLight = theme?.colorScheme === 'light'
   document.documentElement.classList.toggle('light', isLight)

@@ -378,9 +378,18 @@ export async function launchAgent(
 
 export async function sendAgent(
   orca: OrcaWorkerApi,
-  input: { workspaceId?: unknown; agentSessionId?: unknown; text?: unknown; retryRequestId?: unknown } | undefined
+  input:
+    | {
+        workspaceId?: unknown
+        agentSessionId?: unknown
+        text?: unknown
+        retryRequestId?: unknown
+        scopeMode?: unknown
+      }
+    | undefined
 ): Promise<SendAgentResult> {
   const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
+  const scopeMode = input?.scopeMode === 'bound_worktree' ? 'bound_worktree' : 'active_ui'
   const existingInstance = workspaceId ? await loadStoredInstance(orca, workspaceId) : null
   const fail = (
     status: SendAgentResult['status'],
@@ -412,8 +421,10 @@ export async function sendAgent(
     }
     retryRequestId = input.retryRequestId.trim()
   }
-  const active = await checkActiveWorkspace(orca, workspaceId)
-  if (!active.ok) return fail('failed', active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
+  if (scopeMode !== 'bound_worktree') {
+    const active = await checkActiveWorkspace(orca, workspaceId)
+    if (!active.ok) return fail('failed', active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
+  }
   const lookup = await lookupChatAgent(orca, workspaceId, input?.agentSessionId)
   if (!lookup.ok) return fail('failed', lookup.code, lookup.message)
   const sessionId = bareSessionId(lookup.agent.orcaSessionId)
@@ -566,9 +577,10 @@ export async function sendAgent(
 
 export async function readAgent(
   orca: OrcaWorkerApi,
-  input: { workspaceId?: unknown; agentSessionId?: unknown; limit?: unknown } | undefined
+  input: { workspaceId?: unknown; agentSessionId?: unknown; limit?: unknown; scopeMode?: unknown } | undefined
 ): Promise<AgentReadResult> {
   const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
+  const scopeMode = input?.scopeMode === 'bound_worktree' ? 'bound_worktree' : 'active_ui'
   const rawSessionId = input?.agentSessionId
   const fallbackSessionId = typeof rawSessionId === 'string' ? bareSessionId(rawSessionId) : ''
   const fail = (code: string, message: string): AgentReadResult =>
@@ -579,8 +591,10 @@ export async function readAgent(
     if (typeof input.limit !== 'number' || !Number.isInteger(input.limit)) return fail('invalid_params', 'limit 必须是整数。')
     limit = Math.min(100, Math.max(1, input.limit))
   }
-  const active = await checkActiveWorkspace(orca, workspaceId)
-  if (!active.ok) return fail(active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
+  if (scopeMode !== 'bound_worktree') {
+    const active = await checkActiveWorkspace(orca, workspaceId)
+    if (!active.ok) return fail(active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
+  }
   const lookup = await lookupChatAgent(orca, workspaceId, rawSessionId)
   if (!lookup.ok) return fail(lookup.code, lookup.message)
   const sessionId = bareSessionId(lookup.agent.orcaSessionId)
@@ -661,9 +675,18 @@ export function mapWaitOutcome(kind: string, outcome: string | undefined, messag
 
 export async function agentStatus(
   orca: OrcaWorkerApi,
-  input: { workspaceId?: unknown; agentSessionId?: unknown; requestId?: unknown; timeoutSeconds?: unknown } | undefined
+  input:
+    | {
+        workspaceId?: unknown
+        agentSessionId?: unknown
+        requestId?: unknown
+        timeoutSeconds?: unknown
+        scopeMode?: unknown
+      }
+    | undefined
 ): Promise<AgentStatusResult> {
   const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
+  const scopeMode = input?.scopeMode === 'bound_worktree' ? 'bound_worktree' : 'active_ui'
   const fallbackSessionId = typeof input?.agentSessionId === 'string' ? bareSessionId(input.agentSessionId) : ''
   const fail = (code: string, message: string): AgentStatusResult =>
     jsonSafe({
@@ -675,8 +698,10 @@ export async function agentStatus(
       message
     })
   if (!workspaceId) return fail('invalid_params', 'workspaceId 不能为空。')
-  const active = await checkActiveWorkspace(orca, workspaceId)
-  if (!active.ok) return fail(active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
+  if (scopeMode !== 'bound_worktree') {
+    const active = await checkActiveWorkspace(orca, workspaceId)
+    if (!active.ok) return fail(active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
+  }
   const lookup = await lookupChatAgent(orca, workspaceId, input?.agentSessionId)
   if (!lookup.ok) return fail(lookup.code, lookup.message)
   const sessionId = bareSessionId(lookup.agent.orcaSessionId)

@@ -166,17 +166,58 @@ h2 {
   grid-column:1/-1;
   display:flex;
   align-items:center;
-  gap:7px;
-  color:var(--accent);
-  font-weight:600;
-  font-size:11px;
   min-width:0;
 }
 
-.workspace-line span:last-child {
+.workspace-switcher {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  max-width:100%;
+  min-width:0;
+  padding:2px 6px 2px 4px;
+  margin-left:-4px;
+  background:transparent;
+  border:1px solid transparent;
+  border-radius:6px;
+  color:var(--accent);
+  font-weight:600;
+  font-size:11px;
+  text-align:left;
+}
+
+.workspace-switcher:hover:not(:disabled) {
+  background:var(--hover);
+  border-color:var(--line);
+}
+
+#workspace-context {
+  min-width:0;
   white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis;
+}
+
+.workspace-pin-badge {
+  flex:none;
+  padding:0 5px;
+  border-radius:4px;
+  font-size:10px;
+  font-weight:500;
+  line-height:1.5;
+  color:var(--accent);
+  background:color-mix(in srgb,var(--accent) 16%,transparent);
+}
+
+.workspace-chevron {
+  flex:none;
+  display:inline-flex;
+  color:var(--muted);
+}
+
+.workspace-chevron svg {
+  width:12px;
+  height:12px;
 }
 
 .workspace-dot {
@@ -185,6 +226,10 @@ h2 {
   border-radius:50%;
   background:var(--success);
   flex:none;
+}
+
+.workspace-dot.is-pinned {
+  background:var(--accent);
 }
 
 .icon-button {
