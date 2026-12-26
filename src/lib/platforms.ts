@@ -63,12 +63,24 @@ export const AI_PLATFORMS: Record<AiPlatform, AiPlatformAdapter> = {
     fillMode: 'fill-selector',
     supportsZip: false,
     titleSuffix: /\s*[-–|]\s*豆包\s*$/i
+  },
+  gemini: {
+    id: 'gemini',
+    name: 'Gemini',
+    composerSelector: 'rich-textarea .ql-editor[contenteditable="true"][role="textbox"]',
+    fileInputSelector: 'images-files-uploader input.hidden-file-input',
+    inspectMode: 'platform',
+    fillMode: 'fill-selector',
+    supportsZip: true,
+    titleSuffix: /\s*[-–|]\s*(?:Google\s+)?Gemini\s*$/i
   }
 }
 
 const DEFAULT_TITLES = new Set([
   '',
   'ChatGPT',
+  'Google Gemini',
+  'Gemini',
   'DeepSeek - 探索未至之境',
   'Kimi AI 官网：K3.1 Pro 上线，编程与智能体任务全面升级',
   '豆包 - 字节跳动旗下 AI 智能助手'
@@ -104,6 +116,11 @@ export function parseAiTargetUrl(rawUrl: string): AiUrlTarget | null {
     if (path === '/chat') return { platform: 'doubao', kind: 'blank' }
     const match = path.match(/^\/chat\/(\d+)$/)
     return match ? { platform: 'doubao', kind: 'conversation', conversationId: match[1] } : null
+  }
+  if (host === 'gemini.google.com') {
+    if (/^\/(?:u\/\d+\/)?app$/i.test(path)) return { platform: 'gemini', kind: 'blank' }
+    const match = path.match(/^\/(?:u\/\d+\/)?app\/([A-Za-z0-9_-]{8,})$/i)
+    return match ? { platform: 'gemini', kind: 'conversation', conversationId: match[1] } : null
   }
   return null
 }

@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "agent-bridge",
   "name": "Agent Web Bridge",
-  "version": "1.0.0-rc.4",
+  "version": "1.0.0-rc.5",
   "description": "Orca 第三方双向 AI 协作插件：交接工作台、ChatGPT 产物管理、MCP 接入与安全可控的双向协作。",
   "repository": "https://github.com/eicoder/orca-agent-web-bridge",
   "license": "MIT",

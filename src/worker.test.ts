@@ -1205,3 +1205,25 @@ test('bound_worktree scopeMode bypasses main-window active check while still enf
   assert.equal(backfillRes.errorCode, 'workspace_not_found')
   await worker.deactivate()
 })
+
+test('gemini platform adapter recognizes app/multi-account URLs, titles, zip precheck and preview cards', () => {
+  assert.deepEqual(parseAiTargetUrl('https://gemini.google.com/app'), { platform: 'gemini', kind: 'blank' })
+  assert.deepEqual(parseAiTargetUrl('https://gemini.google.com/u/1/app?pli=1'), { platform: 'gemini', kind: 'blank' })
+  assert.equal(parseAiTargetUrl('https://gemini.google.com/app/69d0afd3c1d54ad1')?.conversationId, '69d0afd3c1d54ad1')
+  assert.equal(parseAiTargetUrl('https://gemini.google.com/u/1/app/69d0afd3c1d54ad1?pli=1')?.conversationId, '69d0afd3c1d54ad1')
+  assert.equal(parseAiTargetUrl('https://gemini.google.com/gems/view'), null)
+
+  const tabs = aiTabsFromTabs([
+    { browserPageId: 'g1', url: 'https://gemini.google.com/u/1/app?pli=1', title: 'Google Gemini' },
+    { browserPageId: 'g2', url: 'https://gemini.google.com/u/1/app/69d0afd3c1d54ad1?pli=1', title: '语音交互功能 - Google Gemini' },
+    { browserPageId: 'g3', url: 'https://gemini.google.com/u/1/app/12345678abcd', title: 'Google Gemini' }
+  ])
+  assert.deepEqual(tabs.map((tab) => tab.label), ['Gemini · 新对话', 'Gemini · 语音交互功能', 'Gemini · 未命名对话'])
+  assert.equal(tabs[0].platformName, 'Gemini')
+  assert.equal(attachmentPrecheck(AI_PLATFORMS.gemini, { name: 'archive.zip', size: 10 }), null)
+
+  assert.equal(platformCardMatches(AI_PLATFORMS.gemini, { state: 'ready', text: 'README', name: 'README' }, 'README.md'), true)
+  assert.equal(platformCardMatches(AI_PLATFORMS.gemini, { state: 'ready', text: 'report.md', name: 'report.md' }, 'report.md'), true)
+  assert.equal(platformCardMatches(AI_PLATFORMS.gemini, { state: 'ready', text: 'image', name: '', ext: 'IMAGE' }, 'shot.png'), true)
+  assert.equal(platformCardMatches(AI_PLATFORMS.gemini, { state: 'ready', text: 'other', name: 'other' }, 'README.md'), false)
+})

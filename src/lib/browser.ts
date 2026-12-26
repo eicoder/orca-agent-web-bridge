@@ -115,7 +115,8 @@ const USER_MESSAGE_SELECTORS: Record<AiPlatformAdapter['id'], string> = {
   chatgpt: '[class*="group/user-message"],[data-message-author-role="user"]',
   deepseek: '.ds-message',
   kimi: '.chat-content-item-user',
-  doubao: '[data-testid="send_message"]'
+  doubao: '[data-testid="send_message"]',
+  gemini: 'user-query .query-text, user-query'
 }
 
 // Shared in-page user-message collector; used for before-send baselines and post-send delta checks.
@@ -526,9 +527,37 @@ function platformInspectExpr(adapter: AiPlatformAdapter): string {
       }
       uploadBusy = cards.some((card) => card.state === 'uploading');
       for (const el of document.querySelectorAll('.semi-toast-error, [role="alert"][class*="toast"]')) {
-        if (!visible(el)) continue;
+        if (!visible(el)) continue
         const value = norm(el.innerText || el.textContent);
         if (value && !uploadErrors.includes(value)) uploadErrors.push(value);
+      }
+    } else if (cfg.platform === 'gemini') {
+      const chipEls = [...document.querySelectorAll('uploader-file-preview')].filter(visible);
+      for (const el of chipEls) {
+        const whole = norm(el.innerText || el.textContent);
+        const closeBtn = el.querySelector('button[aria-label]');
+        const closeAria = norm(closeBtn ? (closeBtn.getAttribute('aria-label') || '') : '');
+        const fromAria = closeAria.replace(/^(?:close|remove|delete|移除|删除)\s+/i, '').trim();
+        const name = whole || fromAria;
+        const hasImg = Boolean(el.querySelector('img'));
+        const busy = Boolean(el.querySelector('[role="progressbar"], mat-progress-spinner, mat-spinner, [aria-busy="true"], .loading, .uploading'))
+          || /正在上传|上传中|uploading/i.test(whole);
+        const failed = /上传失败|无法上传|不支持|超限|failed|error|too large/i.test(whole);
+        const state = failed ? 'failed' : busy ? 'uploading' : 'ready';
+        cards.push({
+          state,
+          text: name || (hasImg ? 'image' : 'attachment'),
+          name,
+          ...(hasImg ? { ext: 'IMAGE' } : {})
+        });
+      }
+      uploadBusy = cards.some((card) => card.state === 'uploading');
+      for (const el of document.querySelectorAll('simple-snack-bar, .mat-mdc-snack-bar-label, [role="alert"]')) {
+        if (!visible(el)) continue;
+        const value = norm(el.innerText || el.textContent);
+        if (value && /上传失败|无法上传|不支持|文件过大|超限|couldn't upload|failed to upload|unsupported|too large/i.test(value) && !uploadErrors.includes(value)) {
+          uploadErrors.push(value);
+        }
       }
     }
 
@@ -581,6 +610,21 @@ function platformInspectExpr(adapter: AiPlatformAdapter): string {
         sendButtonSelector = sel;
         sendButtonEnabled = !disabled;
         sendButtonReason = disabled ? '发送按钮不可用' : '';
+      }
+    } else if (cfg.platform === 'gemini') {
+      for (const sel of ['button.send-button', 'gem-icon-button.send-button button', '.send-button-container button']) {
+        const matches = [...document.querySelectorAll(sel)].filter(visible);
+        if (matches.length !== 1) continue;
+        const el = matches[0];
+        const aria = norm(el.getAttribute('aria-label') || '');
+        const isStop = /停止|stop/i.test(aria);
+        const disabled = el.disabled === true
+          || el.getAttribute('aria-disabled') === 'true'
+          || Boolean(el.closest('.send-button.disabled, .send-button-container.disabled'));
+        sendButtonSelector = sel;
+        sendButtonEnabled = !disabled && !isStop;
+        sendButtonReason = isStop ? 'Gemini 正在生成回复' : disabled ? '发送按钮不可用' : '';
+        break;
       }
     }
     return JSON.stringify({
@@ -989,6 +1033,16 @@ export function platformCardMatches(
     const cardExt = String(card.ext || '').trim().toUpperCase()
     if (cardBase !== base) return false
     return !ext || cardExt === ext
+  }
+  if (adapter.id === 'gemini') {
+    if (filenameMatchesLabel(filename, card.name || '') || filenameMatchesLabel(filename, card.text || '')) return true
+    const base = fileBaseName(filename).replace(/\s+/g, ' ').trim().toLowerCase()
+    const cardBase = String(card.name || card.text || '').replace(/\s+/g, ' ').trim().replace(/\s*\(\d+\)$/, '').toLowerCase()
+    if (base && cardBase && cardBase === base) return true
+    const dot = filename.lastIndexOf('.')
+    const ext = dot > 0 ? filename.slice(dot) : ''
+    if (IMAGE_FILE_EXT_RE.test(ext) && card.ext === 'IMAGE') return true
+    return false
   }
   return filenameMatchesLabel(filename, card.name || '') || filenameMatchesLabel(filename, card.text || '')
 }
@@ -2123,6 +2177,13 @@ export async function backfillToAi(
         continue
       }
       inputSelector = adapter.fileInputSelector
+      if (adapter.id === 'gemini') {
+        const dot = attachment.name.lastIndexOf('.')
+        const ext = dot > 0 ? attachment.name.slice(dot) : ''
+        if (IMAGE_FILE_EXT_RE.test(ext)) {
+          inputSelector = 'uploader input.hidden-file-input[accept*="image"]'
+        }
+      }
     }
 
     const baselineErrors = [...inspectForUpload.inspect.uploadErrors]

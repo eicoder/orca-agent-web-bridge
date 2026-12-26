@@ -38,7 +38,7 @@ export interface BrowserTabInfo {
   loaded?: boolean
 }
 
-export type AiPlatform = 'chatgpt' | 'deepseek' | 'kimi' | 'doubao'
+export type AiPlatform = 'chatgpt' | 'deepseek' | 'kimi' | 'doubao' | 'gemini'
 
 export interface AiTabInfo extends BrowserTabInfo {
   platform: AiPlatform
