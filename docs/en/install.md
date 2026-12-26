@@ -9,20 +9,20 @@
 
 ### 1. Install from GitHub
 
-> **Current status**: The repository and `v1.0.0-rc.2` tag have been pushed to GitHub. The command below has been verified to resolve the latest commit and reach the approval prompt; nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
+> **Current status**: The repository and `v1.0.0-rc.3` tag have been pushed to GitHub. The command below has been verified to resolve the latest commit and reach the approval prompt; nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
 
 The repository root contains `orca-plugin.json`, so Orca can install it directly through its Git install mechanism—no manual download or packaging required:
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.2
+orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3
 ```
 
 You can also use a full Git URL with an explicit tag:
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.2
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
 # Or via SSH:
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.2
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
 ```
 
 - On first install, Orca displays the requested capabilities (`trusted-worker`, `workspace:read`, `agent:read`, `storage:own`), the publisher `eicoder`, and an `--approve <fingerprint>` command. Re-run with `--approve` after reviewing to finish installation and automatically register the `agent-web-bridge` MCP server.

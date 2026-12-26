@@ -2,6 +2,11 @@
 
 **Orca Agent Web Bridge（AWB）** 的所有重要变更均记录于此文件。
 
+## [1.0.0-rc.3] - 2026-12-26
+
+### 修复
+- **Orca 插件 Worker 无法定位或调用 CLI**：`resolveOrcaCli` 在 PATH 之外增加 `ORCA_CLI_COMMAND`、从 `process.execPath` 推导 Orca 安装目录与常见安装路径（Windows `%LOCALAPPDATA%\Programs\orca` 等）的回退逻辑，修复 Worker 未继承交互式 PATH 时刷新工作区提示 `orca_not_found_in_path` 的问题。
+
 ## [1.0.0-rc.2] - 2026-12-17
 
 ### 新增

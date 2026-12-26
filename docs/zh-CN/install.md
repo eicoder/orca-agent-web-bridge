@@ -9,20 +9,20 @@
 
 ### 1. 从 GitHub 安装
 
-> **当前状态**：仓库与 `v1.0.0-rc.2` 标签已推送至 GitHub；以下命令已实测可解析到最新提交并进入权限确认流程，首次安装需按提示执行 `--approve <fingerprint>` 才会写入本地。
+> **当前状态**：仓库与 `v1.0.0-rc.3` 标签已推送至 GitHub；以下命令已实测可解析到最新提交并进入权限确认流程，首次安装需按提示执行 `--approve <fingerprint>` 才会写入本地。
 
 仓库根目录即包含 `orca-plugin.json`，可直接通过 Orca 的 Git 安装机制安装，无需手动下载或整理文件：
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.2
+orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3
 ```
 
 也可以使用完整 Git 地址指定标签：
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.2
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
 # 或使用 SSH：
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.2
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
 ```
 
 - 首次安装时 Orca 会展示所需权限（`trusted-worker`、`workspace:read`、`agent:read`、`storage:own`）与发布者 `eicoder`，并提示 `--approve <fingerprint>`；核对后按提示重新执行即可完成安装，并自动注册 `agent-web-bridge` MCP 服务。

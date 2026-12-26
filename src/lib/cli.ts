@@ -1,7 +1,7 @@
 // Shared Orca CLI bridge: PATH resolution, argument-array spawn (no shell), timeout and output bounds.
 import { spawn } from 'node:child_process'
-import { statSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, statSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { JsonValue } from 'orca/worker'
 
 export interface CliRunResult {
@@ -49,8 +49,23 @@ export function invalidParams(message: string): never {
   throw Object.assign(new Error(message), { code: 'invalid_params' })
 }
 
+function existingFile(candidate: string): string | null {
+  try {
+    return existsSync(candidate) && statSync(candidate).isFile() ? candidate : null
+  } catch {
+    return null
+  }
+}
+
 export function resolveOrcaCli(): { executable: string; source: string } | null {
-  const pathValue = process.env.PATH ?? (process.platform === 'win32' ? process.env.Path : '') ?? ''
+  // Env override provided by Orca sessions.
+  const envCommand = process.env.ORCA_CLI_COMMAND?.trim().replace(/^"|"$/g, '')
+  if (envCommand) {
+    const found = existingFile(envCommand)
+    if (found) return { executable: found, source: 'ORCA_CLI_COMMAND' }
+  }
+
+  const pathValue = process.env.PATH ?? process.env.Path ?? ''
   const separator = process.platform === 'win32' ? ';' : ':'
   const dirs = pathValue
     .split(separator)
@@ -59,14 +74,37 @@ export function resolveOrcaCli(): { executable: string; source: string } | null 
   const names = process.platform === 'win32' ? ['orca.exe'] : ['orca']
   for (const dir of dirs) {
     for (const name of names) {
-      const candidate = join(dir, name)
-      try {
-        if (statSync(candidate).isFile()) return { executable: candidate, source: 'PATH' }
-      } catch {
-        // keep searching PATH
-      }
+      const found = existingFile(join(dir, name))
+      if (found) return { executable: found, source: 'PATH' }
     }
   }
+
+  const relativeCandidate = process.platform === 'win32'
+    ? ['resources', 'bin', 'orca.exe']
+    : ['Resources', 'bin', 'orca']
+  // Orca plugin workers may not inherit an interactive PATH (especially on Windows).
+  let cursor = dirname(process.execPath)
+  for (let depth = 0; depth < 6; depth += 1) {
+    const found = existingFile(join(cursor, ...relativeCandidate))
+    if (found) return { executable: found, source: 'execPath' }
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    cursor = parent
+  }
+
+  const fallbackDirs = process.platform === 'win32'
+    ? [
+        process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'orca') : '',
+        process.env.ProgramFiles ? join(process.env.ProgramFiles, 'Orca') : '',
+        process.env['ProgramFiles(x86)'] ? join(process.env['ProgramFiles(x86)'], 'Orca') : ''
+      ]
+    : ['/Applications/Orca.app/Contents', '/opt/Orca', '/usr/lib/orca']
+  for (const root of fallbackDirs) {
+    if (!root) continue
+    const found = existingFile(join(root, ...relativeCandidate))
+    if (found) return { executable: found, source: 'install_dir' }
+  }
+
   return null
 }
 
@@ -84,7 +122,9 @@ export function runOrca(args: string[], options: RunOrcaOptions = {}): Promise<C
       outputTruncated: false,
       durationMs: Date.now() - startedAt,
       errorCode: 'orca_not_found_in_path',
-      errorMessage: 'orca.exe 未在 PATH 中找到；未修改全局 PATH。'
+      errorMessage: process.platform === 'win32'
+        ? 'orca.exe 未找到（已检查 ORCA_CLI_COMMAND、PATH 与 Orca 安装目录）；未修改全局 PATH。'
+        : 'orca 未找到（已检查 ORCA_CLI_COMMAND、PATH 与 Orca 安装目录）；未修改全局 PATH。'
     })
   }
   const timeoutMs = options.timeoutMs ?? DEFAULT_CLI_TIMEOUT_MS

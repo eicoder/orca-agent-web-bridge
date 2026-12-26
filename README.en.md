@@ -74,20 +74,20 @@
 
 ### Option 1: Install from GitHub
 
-> **Current status**: The repository and `v1.0.0-rc.2` tag have been pushed to GitHub. `orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.2` has been verified to resolve the latest commit and reach the approval prompt. Nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
+> **Current status**: The repository and `v1.0.0-rc.3` tag have been pushed to GitHub. `orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3` has been verified to resolve the latest commit and reach the approval prompt. Nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
 
 Requirements: Orca Desktop `>= 1.4.291` (verified on `1.4.311`, Windows).
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.2
+orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3
 ```
 
 You can also use the full Git URL with an explicit version tag:
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.2
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
 # Or via SSH:
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.2
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
 ```
 
 > The repository root itself contains `orca-plugin.json`, so Orca reads the plugin manifest directly after cloning. No manual packaging is required.
@@ -236,7 +236,7 @@ See [docs/en/security.md](docs/en/security.md) and [SECURITY.md](SECURITY.md) fo
 
 | Target | Status | Notes |
 |---|---|---|
-| **Windows + Orca >= 1.4.291** | **Verified (local-folder formal install; GitHub install resolves to approval prompt)** | Tested on Orca `1.4.311`; GitHub install confirmed to resolve the `v1.0.0-rc.2` commit and reach the approval step |
+| **Windows + Orca >= 1.4.291** | **Verified (local-folder formal install; GitHub install resolves to approval prompt)** | Tested on Orca `1.4.311`; GitHub install confirmed to resolve the `v1.0.0-rc.3` commit and reach the approval step |
 | **macOS / Linux** | **Pending verification** | Not yet tested end-to-end on real machines; not claimed as supported |
 | **Claude Code (with DeepSeek)** | **Verified** | MCP loop, artifact download, and multi-round bidirectional collaboration verified |
 | **Codex & other Agents** | **Pending verification** | Architecture is Agent/model-agnostic; Codex remains unverified |

@@ -3,7 +3,7 @@
 This document provides practical Agent Web Bridge (AWB) examples. Each example includes the scenario, prerequisites, copyable prompt, steps, flow, expected result, authorization and security notes, and verification status.
 
 > **Common prerequisites** (unless noted otherwise)
-> 1. Agent Web Bridge (`>= 1.0.0-rc.2`) is installed, enabled, and its permissions approved.
+> 1. Agent Web Bridge (`>= 1.0.0-rc.3`) is installed, enabled, and its permissions approved.
 > 2. You are signed in to `https://chatgpt.com` in Orca's built-in browser with a ChatGPT tab open.
 > 3. The `agent-web-bridge` Skill is installed at user or project level via **Settings & Workspace → Environment Check & Skill Management**.
 > 4. The workspace outbound policy is set appropriately in **Settings & Workspace** (defaults to **Deny All**).
