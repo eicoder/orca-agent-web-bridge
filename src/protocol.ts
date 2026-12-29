@@ -74,6 +74,64 @@ export interface CliAgentInfo {
   updatedAt?: number
 }
 
+export interface BotInfo {
+  id: string
+  name: string
+  agent: string
+  paused: boolean
+  chatCount: number
+  hasHome: boolean
+}
+
+export interface BotChatTurn {
+  state?: string
+  outcome?: string
+  at?: number
+}
+
+export interface BotChatInfo {
+  id: string
+  botId: string
+  botName: string
+  title: string | null
+  home: boolean
+  homeOf: string | null
+  self: boolean
+  closed: boolean
+  paused: boolean
+  lastActivityAt: number | null
+  lastAsked: string | null
+  lastSaid: string | null
+  lastTurn: BotChatTurn | null
+}
+
+export interface BotChatCatalogError {
+  botId: string
+  botName: string
+  code?: string
+  message: string
+}
+
+export interface BotChatCatalogResult {
+  ok: boolean
+  supported: boolean
+  bots: BotInfo[]
+  chats: BotChatInfo[]
+  errors: BotChatCatalogError[]
+  errorCode?: string
+  message?: string
+  durationMs?: number
+}
+
+export interface SelectedBotChat {
+  botId: string
+  botName: string
+  sessionId: string
+  home: boolean
+  homeOf: string | null
+  title?: string | null
+}
+
 export interface SelectorMapping {
   hostWorkspaceId: string
   workspaceKind: string
@@ -266,6 +324,10 @@ export interface WorkspaceInstance {
   createdAt: number
   selectedChatGpt: SelectedChatGpt | null
   selectedAgentSessionId: string | null
+  /** Selected Bot Chat source (separate from workspace Agent selection for backward compatibility). */
+  selectedBotChat?: SelectedBotChat | null
+  /** Optional local Bot Chat used as the backfill target instead of a web AI tab. */
+  selectedBackfillBotChat?: SelectedBotChat | null
   promptDraft: string
   replyDraft: string
   mode: OperationMode
@@ -290,6 +352,8 @@ export interface InstanceCreateResult {
 export interface InstanceUpdatePatch {
   selectedChatGpt?: SelectedChatGpt | null
   selectedAgentSessionId?: string | null
+  selectedBotChat?: SelectedBotChat | null
+  selectedBackfillBotChat?: SelectedBotChat | null
   promptDraft?: string
   replyDraft?: string
   mode?: OperationMode
@@ -309,6 +373,9 @@ export interface ExtractFilesResult {
   code?: string
   message?: string
   workspaceId: string
+  sourceKind?: 'workspace-agent' | 'bot-chat'
+  relativeBase?: 'workspace' | 'ambiguous'
+  warnings?: string[]
   candidates: FileCandidate[]
   durationMs: number
 }
@@ -377,6 +444,10 @@ export interface AgentReadResult {
   ok: boolean
   workspaceId: string
   agentSessionId: string
+  sourceKind?: 'workspace-agent' | 'bot-chat'
+  botChat?: SelectedBotChat
+  chatClosed?: boolean
+  botPaused?: boolean
   state?: string
   agentState?: string
   limited?: boolean
@@ -410,6 +481,10 @@ export interface AgentStatusResult {
   ok: boolean
   workspaceId: string
   agentSessionId: string
+  sourceKind?: 'workspace-agent' | 'bot-chat'
+  botChat?: SelectedBotChat
+  chatClosed?: boolean
+  botPaused?: boolean
   agentState?: string
   completion: CompletionInfo
   requestId?: string
@@ -1113,6 +1188,7 @@ declare module 'orca' {
         workspaceId: string
         agentSessionId: string
         text: string
+        botChat?: SelectedBotChat
         retryRequestId?: string
         scopeMode?: 'active_ui' | 'bound_worktree'
       }
@@ -1122,6 +1198,7 @@ declare module 'orca' {
       input: {
         workspaceId: string
         agentSessionId: string
+        botChat?: SelectedBotChat
         limit?: number
         scopeMode?: 'active_ui' | 'bound_worktree'
       }
@@ -1131,14 +1208,19 @@ declare module 'orca' {
       input: {
         workspaceId: string
         agentSessionId: string
+        botChat?: SelectedBotChat
         requestId?: string
         timeoutSeconds?: number
         scopeMode?: 'active_ui' | 'bound_worktree'
       }
       output: AgentStatusResult
     }
+    'bridge.botChats.list': {
+      input?: Record<string, never>
+      output: BotChatCatalogResult
+    }
     'bridge.files.extract': {
-      input: { workspaceId: string; text: string }
+      input: { workspaceId: string; text: string; sourceKind?: 'workspace-agent' | 'bot-chat' }
       output: ExtractFilesResult
     }
     'bridge.files.scan': {

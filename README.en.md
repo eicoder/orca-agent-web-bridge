@@ -46,7 +46,7 @@
 
 ## 3. Core Features
 
-- **Handoff Workbench**: Fetches the latest reply from a local Agent, detects local files mentioned in the reply, supports preview and manual confirmation, and backfills into ChatGPT (fill only or fill & send) without overwriting unsent drafts.
+- **Handoff Workbench**: Fetches the latest reply from a local Agent or an Orca Bot chat (Home Chat or ordinary Bot Chat), detects local files mentioned in the reply, supports preview and manual confirmation, and backfills into ChatGPT (fill only or fill & send) or a selected local Bot Chat without overwriting unsent drafts. Bot chats are discovered through the official Orca CLI and degrade gracefully when the installed Orca does not support Bot commands.
 - **Artifact Manager**: Groups ChatGPT-generated images and downloadable files by conversation, with image preview, honest original vs. preview-only labeling, single/batch background downloads, expired-link refresh, open download folder, and safe local file opening. Default directory: `<workspace>/agent-web-bridge-artifacts/<session-id>/`.
 - **Automatic MCP Registration**: Installs and registers the `agent-web-bridge` MCP server so local Agents can call `get_capabilities`, `list_sessions`, `ask_web`, `complete_task`, `list_artifacts`, and `download_artifact`.
 - **Bidirectional AI Collaboration**:
@@ -74,20 +74,20 @@
 
 ### Option 1: Install from GitHub
 
-> **Current status**: The repository and `v1.0.0-rc.3` tag have been pushed to GitHub. `orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3` has been verified to resolve the latest commit and reach the approval prompt. Nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
+> **Current status**: The repository and `v1.0.0-rc.6` tag have been pushed to GitHub. `orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6` has been verified to resolve the latest commit and reach the approval prompt. Nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
 
 Requirements: Orca Desktop `>= 1.4.291` (verified on `1.4.311`, Windows).
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3
+orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6
 ```
 
 You can also use the full Git URL with an explicit version tag:
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
 # Or via SSH:
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
 ```
 
 > The repository root itself contains `orca-plugin.json`, so Orca reads the plugin manifest directly after cloning. No manual packaging is required.
@@ -236,7 +236,7 @@ See [docs/en/security.md](docs/en/security.md) and [SECURITY.md](SECURITY.md) fo
 
 | Target | Status | Notes |
 |---|---|---|
-| **Windows + Orca >= 1.4.291** | **Verified (local-folder formal install; GitHub install resolves to approval prompt)** | Tested on Orca `1.4.311`; GitHub install confirmed to resolve the `v1.0.0-rc.3` commit and reach the approval step |
+| **Windows + Orca >= 1.4.291** | **Verified (local-folder formal install; GitHub install resolves to approval prompt)** | Tested on Orca `1.4.311`; GitHub install confirmed to resolve the `v1.0.0-rc.6` commit and reach the approval step |
 | **macOS / Linux** | **Pending verification** | Not yet tested end-to-end on real machines; not claimed as supported |
 | **Claude Code (with DeepSeek)** | **Verified** | MCP loop, artifact download, and multi-round bidirectional collaboration verified |
 | **Codex & other Agents** | **Pending verification** | Architecture is Agent/model-agnostic; Codex remains unverified |

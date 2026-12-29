@@ -46,7 +46,7 @@
 
 ## 3. 核心功能
 
-- **交接工作台**：读取本地 Agent 最新回复，自动识别正文中的本地文件，支持预览与人工确认后回填到 ChatGPT（仅填入或回填并发送），并保护未发送草稿不被覆盖。
+- **交接工作台**：读取本地 Agent 或 Orca Bot 聊天（Home Chat / 普通 Bot Chat）的最新回复，自动识别正文中的本地文件，支持预览与人工确认后回填到 ChatGPT（仅填入或回填并发送）或所选本地 Bot 聊天，并保护未发送草稿不被覆盖。Bot 聊天列表通过官方 CLI 发现，旧版 Orca 不支持 Bot 接口时自动降级。
 - **产物管理**：按 ChatGPT 会话分组记录生成的图片与可下载文件，支持图片预览、原图/预览图诚实标注、单个/批量后台下载、失效链接重获、打开下载目录与安全打开本地文件；默认目录为 `<当前工作区>/agent-web-bridge-artifacts/<会话ID>/`。
 - **MCP 自动调用**：安装插件后自动注册 `agent-web-bridge` MCP 服务，本地 Agent 可调用 `get_capabilities`、`list_sessions`、`ask_web`、`complete_task`、`list_artifacts`、`download_artifact`。
 - **双向 AI 协作**：
@@ -74,20 +74,20 @@
 
 ### 方式一：从 GitHub 安装
 
-> **当前状态**：仓库与 `v1.0.0-rc.3` 标签已推送至 GitHub；`orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3` 已实测可解析到最新提交并正确进入权限确认流程。首次安装需按提示执行 `--approve <fingerprint>` 才会写入本地。
+> **当前状态**：仓库与 `v1.0.0-rc.6` 标签已推送至 GitHub；`orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6` 已实测可解析到最新提交并正确进入权限确认流程。首次安装需按提示执行 `--approve <fingerprint>` 才会写入本地。
 
 前置条件：Orca 桌面版 `>= 1.4.291`（当前实测版本 `1.4.311`），Windows 已实测。
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.3
+orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6
 ```
 
 也可以使用完整 Git 地址并指定版本标签：
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
 # 或使用 SSH：
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.3
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
 ```
 
 > 仓库根目录即包含 `orca-plugin.json`，Orca 安装 Git 仓库时直接读取根目录插件清单，无需手动整理安装文件。
@@ -236,7 +236,7 @@ Orca 支持用户自定义命令快捷键：可在 Orca 设置 → 键盘快捷�
 
 | 项目 | 状态 | 说明 |
 |---|---|---|
-| **Windows + Orca >= 1.4.291** | **已验证（本地目录正式安装；GitHub 安装可解析至权限确认）** | 当前实测 Orca `1.4.311`；GitHub 远端安装已确认可解析到 `v1.0.0-rc.3` 对应提交并进入审批流程 |
+| **Windows + Orca >= 1.4.291** | **已验证（本地目录正式安装；GitHub 安装可解析至权限确认）** | 当前实测 Orca `1.4.311`；GitHub 远端安装已确认可解析到 `v1.0.0-rc.6` 对应提交并进入审批流程 |
 | **macOS / Linux** | **待验证** | 尚未在真机完成全流程测试，不宣称已兼容 |
 | **Claude Code（含 DeepSeek 模型）** | **已验证** | 已完成 MCP 闭环、产物下载与多轮双向协作实测 |
 | **Codex 及其他 Agent** | **待验证** | 架构与 Agent/模型解耦，暂保留为待验证目标 |

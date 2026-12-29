@@ -4,16 +4,26 @@ import type {
   AgentModelsResult,
   AgentReadResult,
   AgentStatusResult,
+  BotChatInfo,
+  BotInfo,
   CompletionInfo,
   DispatchRecord,
   InstalledAgent,
   InstalledAgentsResult,
   LaunchAgentResult,
-  ReplyMessage,
+  SelectedBotChat,
   SendAgentResult
 } from '../protocol.ts'
 import { cliErrorInfo, cliErrorMessage, errorInfo, jsonSafe, parseCliJson, runOrca } from './cli.ts'
-import { loadStoredInstance, MAX_DRAFT_CHARS, saveInstancePatch } from './instances.ts'
+import {
+  botChatAgentState,
+  extractReplyMessages,
+  isBotChatBusy,
+  normalizeSelectedBotChat
+} from './bot-chat-model.ts'
+import { verifyBotChatSelection } from './bot-chats.ts'
+import { bareSessionId, validSessionId } from './chat-session.ts'
+import { loadStoredInstance, saveInstancePatch } from './instances.ts'
 import {
   checkActiveWorkspace,
   listCliAgents,
@@ -23,19 +33,10 @@ import {
   type ResolvedWorkspaceMapping
 } from './workspace.ts'
 
+export { validSessionId }
+
 export const MAX_SEND_TEXT_CHARS = 20000
 const MAX_REPLY_MESSAGE_CHARS = 400000
-
-function bareSessionId(value: string): string {
-  return value.trim().replace(/^orca_session_id:/i, '')
-}
-
-export function validSessionId(value: unknown): string | null {
-  if (typeof value !== 'string') return null
-  const bare = bareSessionId(value)
-  if (!/^[A-Za-z0-9_-]{8,128}$/.test(bare)) return null
-  return bare
-}
 
 interface AgentLookup {
   ok: true
@@ -64,6 +65,74 @@ async function lookupChatAgent(orca: OrcaWorkerApi, workspaceId: string, rawSess
     return { ok: false, code: 'terminal_agent_unsupported', message: 'V0.1 仅支持 Chat Agent，暂不支持 Terminal Agent。' }
   }
   return { ok: true, mapping: mapped.value, agent }
+}
+
+type ChatTargetResolution =
+  | {
+      ok: true
+      kind: 'workspace-agent'
+      mapping: ResolvedWorkspaceMapping
+      agent: NonNullable<Awaited<ReturnType<typeof listCliAgents>>['agents'][number]>
+      sessionId: string
+    }
+  | {
+      ok: true
+      kind: 'bot-chat'
+      bot: BotInfo
+      chat: BotChatInfo
+      selection: SelectedBotChat
+      sessionId: string
+    }
+  | AgentLookupError
+
+async function resolveChatTarget(
+  orca: OrcaWorkerApi,
+  workspaceId: string,
+  rawSessionId: unknown,
+  rawBotChat: unknown,
+  action: 'read' | 'send'
+): Promise<ChatTargetResolution> {
+  const sessionId = validSessionId(rawSessionId)
+  if (!sessionId) return { ok: false, code: 'invalid_params', message: 'agentSessionId 格式无效。' }
+  if (rawBotChat !== undefined && rawBotChat !== null) {
+    const selection = normalizeSelectedBotChat(rawBotChat)
+    if (!selection) return { ok: false, code: 'invalid_params', message: 'botChat 格式无效。' }
+    if (selection.sessionId !== sessionId) {
+      return { ok: false, code: 'session_mismatch', message: 'Bot 聊天选择的会话 ID 与 agentSessionId 不一致。' }
+    }
+    const mapped = await resolveWorkspaceMapping(orca, workspaceId)
+    if (!mapped.ok) return { ok: false, code: mapped.code, message: mapped.message }
+    const verified = await verifyBotChatSelection(selection, action)
+    if (!verified.ok) return verified
+    return {
+      ok: true,
+      kind: 'bot-chat',
+      bot: verified.bot,
+      chat: verified.chat,
+      selection: verified.selection,
+      sessionId: verified.chat.id
+    }
+  }
+  const lookup = await lookupChatAgent(orca, workspaceId, rawSessionId)
+  if (!lookup.ok) return lookup
+  return {
+    ok: true,
+    kind: 'workspace-agent',
+    mapping: lookup.mapping,
+    agent: lookup.agent,
+    sessionId: bareSessionId(lookup.agent.orcaSessionId)
+  }
+}
+
+function targetSourceFields(target: Extract<ChatTargetResolution, { ok: true }>) {
+  return target.kind === 'bot-chat'
+    ? {
+        sourceKind: 'bot-chat' as const,
+        botChat: target.selection,
+        chatClosed: target.chat.closed,
+        botPaused: target.bot.paused
+      }
+    : { sourceKind: 'workspace-agent' as const }
 }
 
 export async function installedAgents(
@@ -382,6 +451,7 @@ export async function sendAgent(
     | {
         workspaceId?: unknown
         agentSessionId?: unknown
+        botChat?: unknown
         text?: unknown
         retryRequestId?: unknown
         scopeMode?: unknown
@@ -425,10 +495,14 @@ export async function sendAgent(
     const active = await checkActiveWorkspace(orca, workspaceId)
     if (!active.ok) return fail('failed', active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
   }
-  const lookup = await lookupChatAgent(orca, workspaceId, input?.agentSessionId)
-  if (!lookup.ok) return fail('failed', lookup.code, lookup.message)
-  const sessionId = bareSessionId(lookup.agent.orcaSessionId)
-  const wasBusy = lookup.agent.state === 'working' || lookup.agent.state === 'blocked' || lookup.agent.state === 'waiting'
+  const target = await resolveChatTarget(orca, workspaceId, input?.agentSessionId, input?.botChat, 'send')
+  if (!target.ok) return fail('failed', target.code, target.message)
+  const sessionId = target.sessionId
+  const wasBusy =
+    target.kind === 'bot-chat'
+      ? isBotChatBusy(target.chat)
+      : target.agent.state === 'working' || target.agent.state === 'blocked' || target.agent.state === 'waiting'
+  const displayState = target.kind === 'bot-chat' ? (wasBusy ? 'working' : '') : target.agent.state
 
   const args = [
     'agent',
@@ -510,7 +584,7 @@ export async function sendAgent(
     const queued = delivery === 'admitted_queued' || (wasBusy && delivery !== 'handed_to_agent')
     const status: SendAgentResult['status'] = queued ? 'queued' : 'accepted'
     const message = queued
-      ? `请求已被接受并排队（Agent 当前${lookup.agent.state === 'working' ? '正在执行' : '忙碌'}；未中断当前任务，也未传入 --now）。`
+      ? `请求已被接受并排队（Agent 当前${displayState === 'working' ? '正在执行' : '忙碌'}；未中断当前任务，也未传入 --now）。`
       : '请求已被 Agent 接受（不代表已开始或完成）。'
     const record: DispatchRecord = {
       kind: 'send',
@@ -577,7 +651,9 @@ export async function sendAgent(
 
 export async function readAgent(
   orca: OrcaWorkerApi,
-  input: { workspaceId?: unknown; agentSessionId?: unknown; limit?: unknown; scopeMode?: unknown } | undefined
+  input:
+    | { workspaceId?: unknown; agentSessionId?: unknown; botChat?: unknown; limit?: unknown; scopeMode?: unknown }
+    | undefined
 ): Promise<AgentReadResult> {
   const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
   const scopeMode = input?.scopeMode === 'bound_worktree' ? 'bound_worktree' : 'active_ui'
@@ -595,9 +671,9 @@ export async function readAgent(
     const active = await checkActiveWorkspace(orca, workspaceId)
     if (!active.ok) return fail(active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
   }
-  const lookup = await lookupChatAgent(orca, workspaceId, rawSessionId)
-  if (!lookup.ok) return fail(lookup.code, lookup.message)
-  const sessionId = bareSessionId(lookup.agent.orcaSessionId)
+  const target = await resolveChatTarget(orca, workspaceId, rawSessionId, input?.botChat, 'read')
+  if (!target.ok) return fail(target.code, target.message)
+  const sessionId = target.sessionId
   const run = await runOrca(['agent', 'read', `orca_session_id:${sessionId}`, '--limit', String(limit), '--json'], {
     timeoutMs: 30000,
     maxOutputChars: 768 * 1024
@@ -612,29 +688,14 @@ export async function readAgent(
   }
   const result = parsed.result && typeof parsed.result === 'object' ? (parsed.result as Record<string, unknown>) : {}
   const entries = Array.isArray(result.entries) ? (result.entries as Array<Record<string, unknown>>) : []
-  const messages: ReplyMessage[] = []
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i]
-    if (entry.kind === 'message' && entry.role === 'assistant' && typeof entry.text === 'string') {
-      const full = entry.text
-      const truncated = full.length > MAX_REPLY_MESSAGE_CHARS
-      const text = truncated ? full.slice(0, MAX_REPLY_MESSAGE_CHARS) : full
-      messages.push({
-        entryIndex: i,
-        text,
-        charCount: full.length,
-        preview: full.replace(/\s+/g, ' ').trim().slice(0, 180),
-        ...(truncated ? { truncated: true } : {})
-      })
-      break
-    }
-  }
+  const messages = extractReplyMessages(entries, MAX_REPLY_MESSAGE_CHARS)
   return jsonSafe({
     ok: true,
     workspaceId,
     agentSessionId: sessionId,
+    ...targetSourceFields(target),
     state: typeof result.state === 'string' ? result.state : undefined,
-    agentState: lookup.agent.state,
+    agentState: target.kind === 'bot-chat' ? botChatAgentState(target.chat) : target.agent.state,
     limited: typeof result.limited === 'boolean' ? result.limited : undefined,
     entryCount: entries.length,
     messages
@@ -679,6 +740,7 @@ export async function agentStatus(
     | {
         workspaceId?: unknown
         agentSessionId?: unknown
+        botChat?: unknown
         requestId?: unknown
         timeoutSeconds?: unknown
         scopeMode?: unknown
@@ -702,10 +764,11 @@ export async function agentStatus(
     const active = await checkActiveWorkspace(orca, workspaceId)
     if (!active.ok) return fail(active.code ?? 'workspace_context_mismatch', active.message ?? '工作区上下文不一致。')
   }
-  const lookup = await lookupChatAgent(orca, workspaceId, input?.agentSessionId)
-  if (!lookup.ok) return fail(lookup.code, lookup.message)
-  const sessionId = bareSessionId(lookup.agent.orcaSessionId)
-  const agentState = lookup.agent.state
+  const target = await resolveChatTarget(orca, workspaceId, input?.agentSessionId, input?.botChat, 'read')
+  if (!target.ok) return fail(target.code, target.message)
+  const sessionId = target.sessionId
+  const sourceFields = targetSourceFields(target)
+  const agentState = target.kind === 'bot-chat' ? botChatAgentState(target.chat) : target.agent.state
 
   let requestId: string | undefined
   if (input?.requestId !== undefined && input.requestId !== null && input.requestId !== '') {
@@ -728,6 +791,7 @@ export async function agentStatus(
         ok: true,
         workspaceId,
         agentSessionId: sessionId,
+        ...sourceFields,
         agentState,
         completion: { kind: 'running', label: '执行中', stage: 'working', message: 'Agent 当前状态为 working（执行中）。' }
       })
@@ -737,6 +801,7 @@ export async function agentStatus(
         ok: true,
         workspaceId,
         agentSessionId: sessionId,
+        ...sourceFields,
         agentState,
         completion: { kind: 'blocked', label: '等待用户处理', blockedOn: agentState, message: `Agent 当前状态为 ${agentState}（等待用户处理）。` }
       })
@@ -746,6 +811,7 @@ export async function agentStatus(
         ok: true,
         workspaceId,
         agentSessionId: sessionId,
+        ...sourceFields,
         agentState,
         completion: {
           kind: 'ended',
@@ -759,6 +825,7 @@ export async function agentStatus(
       ok: true,
       workspaceId,
       agentSessionId: sessionId,
+      ...sourceFields,
       agentState,
       completion: { kind: 'unknown', label: '未知', message: `Agent 当前状态为 ${agentState || '未知'}。` }
     })
@@ -898,5 +965,5 @@ export async function agentStatus(
     })
   }
   const completion = mapWaitOutcome(rawStatus, outcome, `agent wait 返回状态：${rawStatus}`)
-  return jsonSafe({ ok: true, workspaceId, agentSessionId: sessionId, agentState, completion, requestId, rawStatus })
+  return jsonSafe({ ok: true, workspaceId, agentSessionId: sessionId, ...sourceFields, agentState, completion, requestId, rawStatus })
 }

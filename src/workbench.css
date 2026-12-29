@@ -1015,6 +1015,58 @@ dialog::backdrop {
   scrollbar-width:thin;
 }
 
+.session-section-title {
+  padding:10px 8px 4px;
+  font-size:10px;
+  font-weight:600;
+  letter-spacing:.04em;
+  color:var(--muted);
+}
+
+.session-bot-group {
+  margin:2px 0 6px;
+}
+
+.session-bot-name {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 8px 3px;
+  font-size:11px;
+  font-weight:600;
+  color:var(--text);
+  opacity:.9;
+}
+
+.bot-state-badge {
+  padding:1px 5px;
+  border-radius:4px;
+  background:color-mix(in srgb,var(--warning) 18%,transparent);
+  color:var(--warning);
+  font-size:9px;
+  font-weight:500;
+}
+
+.session-option.bot-chat-option {
+  padding-left:20px;
+}
+
+.session-symbol.bot {
+  color:var(--accent);
+}
+
+.session-group-hint,
+.session-empty-hint {
+  padding:6px 8px;
+  font-size:10px;
+  line-height:1.6;
+  color:var(--muted);
+}
+
+.session-group-hint.warning {
+  color:var(--warning);
+}
+
 .session-option {
   width:100%;
   display:flex;

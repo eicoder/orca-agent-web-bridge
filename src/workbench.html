@@ -46,7 +46,7 @@
       <section class="source-section" aria-labelledby="source-label">
         <div class="section-heading"><h2 id="source-label"><span class="step">01</span>获取回复</h2><span class="eyebrow">AGENT → AI</span></div>
         <div class="source-controls">
-          <div class="selector-row"><button id="source-button" class="session-button" aria-haspopup="dialog"><span class="session-symbol" data-icon="agent"></span><span class="session-copy"><span class="field-caption">来源 Agent</span><span id="source-name" class="session-name">选择会话</span></span><span data-icon="chevron"></span></button><button id="refresh-source" class="icon-button refresh-button" title="刷新来源会话" aria-label="刷新来源会话" data-icon="refresh"></button></div>
+          <div class="selector-row"><button id="source-button" class="session-button" aria-haspopup="dialog"><span class="session-symbol" data-icon="agent"></span><span class="session-copy"><span class="field-caption">来源会话</span><span id="source-name" class="session-name">选择本地会话</span></span><span data-icon="chevron"></span></button><button id="refresh-source" class="icon-button refresh-button" title="刷新来源会话" aria-label="刷新来源会话" data-icon="refresh"></button></div>
           <div class="fetch-actions">
             <button id="fetch-button" class="button secondary" data-action="fetch"><span data-icon="download"></span><span id="fetch-label">获取回复及文件</span></button>
             <label class="auto-select-toggle" title="获取回复时自动勾选识别到的有效文件"><input id="auto-select-files" type="checkbox" checked><span>自动勾选</span></label>
@@ -100,7 +100,7 @@
     <div class="dialog-heading"><div><span class="eyebrow" id="session-kind">SOURCE</span><h2 id="session-title">选择来源 Agent</h2></div><button class="icon-button close-dialog" aria-label="关闭" data-icon="close"></button></div>
     <div class="search-row"><span data-icon="search"></span><input id="session-search" type="search" placeholder="搜索会话名称…" aria-label="搜索会话"><button id="refresh-sessions" class="icon-button" title="刷新会话列表" aria-label="刷新会话列表" data-icon="refresh"></button></div>
     <div id="session-list" class="session-list"></div>
-    <div class="dialog-footnote" id="session-footnote">仅显示当前工作区的会话</div>
+    <div class="dialog-footnote" id="session-footnote">仅显示当前工作区与 Bot 聊天的会话</div>
   </dialog>
 
   <dialog id="detail-dialog" class="detail-dialog">

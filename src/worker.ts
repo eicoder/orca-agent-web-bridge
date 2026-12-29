@@ -17,6 +17,7 @@ import {
   sendAgent
 } from './lib/agents.ts'
 import { executeBackfillOperation } from './lib/browser.ts'
+import { listBotChatsCatalog } from './lib/bot-chats.ts'
 import {
   cancelBackfillOperation,
   getBackfillOperationStatus,
@@ -222,6 +223,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.agent.send', async (input) => sendAgent(orca, input))
   orca.panels.handle('bridge.agent.read', async (input) => readAgent(orca, input))
   orca.panels.handle('bridge.agent.status', async (input) => agentStatus(orca, input))
+  orca.panels.handle('bridge.botChats.list', async () => listBotChatsCatalog())
 
   orca.panels.handle('bridge.files.extract', async (input) => extractFilesFromText(orca, input))
   orca.panels.handle('bridge.files.scan', async (input) => scanDirectory(orca, input))

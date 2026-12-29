@@ -279,6 +279,18 @@ export function normalizeLocalPathInput(raw: string): string {
   return text
 }
 
+/**
+ * Whether a reply mention is definitely an absolute local path without needing a base directory.
+ * Relative mentions in a Bot Chat reply are not resolved against the project workspace because the
+ * Bot's own workspace differs and the base would be ambiguous.
+ */
+export function isDefiniteAbsoluteLocalPath(raw: string): boolean {
+  const normalized = normalizeLocalPathInput(raw)
+  if (/^[A-Za-z]:[\\/]/.test(normalized)) return true
+  if (/^[\\/]{2}/.test(normalized)) return true
+  return process.platform !== 'win32' && normalized.startsWith('/')
+}
+
 function cleanPathText(raw: string): string {
   let text = raw.trim().replace(/^<|>$/g, '')
   text = text.replace(/[.,;:，。；：、]+$/, '')
@@ -479,9 +491,36 @@ async function resolveBareWindowsWithSpaces(
   return { candidate: await inspectPath(roots, mention.rawPath, { source: mention.source, label: mention.label }), mention }
 }
 
+function ambiguousRelativeCandidate(mention: PathMention): FileCandidate {
+  const normalized = normalizeLocalPathInput(mention.rawPath)
+  const name = basename(normalized)
+  const { fileType, ext } = classifyFileKind(name)
+  return {
+    path: normalized,
+    realPath: null,
+    name,
+    exists: false,
+    kind: 'missing',
+    ext,
+    size: null,
+    mtimeMs: null,
+    isDirectory: false,
+    isRegularFile: false,
+    symlink: false,
+    previewable: false,
+    uploadable: false,
+    reason: 'relative_base_ambiguous',
+    outsideWorkspace: false,
+    requiresConfirmation: false,
+    source: mention.source,
+    ...(mention.label ? { label: mention.label } : {}),
+    ...(fileType === 'other' && !ext ? {} : {})
+  }
+}
+
 export async function extractFilesFromText(
   orca: OrcaWorkerApi,
-  input: { workspaceId?: unknown; text?: unknown } | undefined
+  input: { workspaceId?: unknown; text?: unknown; sourceKind?: unknown } | undefined
 ): Promise<ExtractFilesResult> {
   const startedAt = Date.now()
   const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
@@ -491,16 +530,30 @@ export async function extractFilesFromText(
   if (typeof input?.text !== 'string') {
     return jsonSafe({ ok: false, code: 'invalid_params', message: 'text 必须是字符串。', workspaceId, candidates: [], durationMs: Date.now() - startedAt })
   }
+  const sourceKind: 'workspace-agent' | 'bot-chat' = input?.sourceKind === 'bot-chat' ? 'bot-chat' : 'workspace-agent'
   const roots = await resolveWorkspaceRoots(orca, workspaceId)
   if (!roots) {
     return jsonSafe({ ok: false, code: 'workspace_not_found', message: '工作区不在 workspace.list 中。', workspaceId, candidates: [], durationMs: Date.now() - startedAt })
   }
   const mentions = extractPathMentions(input.text)
   const candidates: FileCandidate[] = []
+  const warnings: string[] = []
   const seen = new Set<string>()
   for (const mention of mentions) {
     if (candidates.length >= MAX_EXTRACTED_CANDIDATES) break
     const normalizedMention = normalizeLocalPathInput(mention.rawPath)
+    if (sourceKind === 'bot-chat' && !isDefiniteAbsoluteLocalPath(mention.rawPath)) {
+      const candidate = ambiguousRelativeCandidate(mention)
+      const dedupeKey = `relative:${comparablePath(resolve(candidate.path))}`
+      if (!seen.has(dedupeKey)) {
+        seen.add(dedupeKey)
+        candidates.push(candidate)
+        if (warnings.length < 20) {
+          warnings.push(`相对路径「${candidate.path}」的解析基准不明确（Bot 聊天所属工作区与当前项目工作区不同），未自动解析；请使用完整路径或手动添加。`)
+        }
+      }
+      continue
+    }
     const resolved =
       /^[A-Za-z]:[\\/]/.test(normalizedMention) && /\s/.test(normalizedMention)
         ? await resolveBareWindowsWithSpaces(roots, mention)
@@ -523,7 +576,15 @@ export async function extractFilesFromText(
     if (mention.label && !candidate.label) candidate.label = mention.label
     candidates.push(candidate)
   }
-  return jsonSafe({ ok: true, workspaceId, candidates, durationMs: Date.now() - startedAt })
+  return jsonSafe({
+    ok: true,
+    workspaceId,
+    sourceKind,
+    relativeBase: sourceKind === 'bot-chat' ? 'ambiguous' : 'workspace',
+    ...(warnings.length ? { warnings } : {}),
+    candidates,
+    durationMs: Date.now() - startedAt
+  })
 }
 
 export async function scanDirectory(

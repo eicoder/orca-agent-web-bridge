@@ -1227,3 +1227,163 @@ test('gemini platform adapter recognizes app/multi-account URLs, titles, zip pre
   assert.equal(platformCardMatches(AI_PLATFORMS.gemini, { state: 'ready', text: 'image', name: '', ext: 'IMAGE' }, 'shot.png'), true)
   assert.equal(platformCardMatches(AI_PLATFORMS.gemini, { state: 'ready', text: 'other', name: 'other' }, 'README.md'), false)
 })
+
+test('Bot Chat source file extraction keeps project workspace authorization and rejects ambiguous relative paths', async () => {
+  const host = hostFor({ activeWorkspaceId: wsFixture })
+  const worker = await mountWorker(main, { host })
+  const extracted = await worker.request('bridge.files.extract', {
+    workspaceId: wsFixture,
+    sourceKind: 'bot-chat',
+    text: [
+      `[完整报告](<${fixtureWorkspaceDisplay}/中文 报告.md>)`,
+      '[相对文件](./summary.json)',
+      `[工作区外](${fixtureWorkspaceDisplay}/../outside.txt)`
+    ].join('\n')
+  })
+  assert.equal(extracted.ok, true)
+  assert.equal(extracted.sourceKind, 'bot-chat')
+  assert.equal(extracted.relativeBase, 'ambiguous')
+  assert.equal(Array.isArray(extracted.warnings) && extracted.warnings!.length > 0, true)
+  const absolute = extracted.candidates.find((item) => item.name === '中文 报告.md')
+  assert.equal(absolute?.exists, true)
+  assert.equal(absolute?.uploadable, true)
+  assert.equal(absolute?.outsideWorkspace, false)
+  const relative = extracted.candidates.find((item) => item.name === 'summary.json')
+  assert.equal(relative?.exists, false)
+  assert.equal(relative?.uploadable, false)
+  assert.equal(relative?.reason, 'relative_base_ambiguous')
+  const outside = extracted.candidates.find((item) => item.name === 'outside.txt')
+  assert.equal(outside?.outsideWorkspace, true)
+  assert.equal(outside?.requiresConfirmation, true)
+  assert.ok(extracted.warnings!.some((item) => item.includes('解析基准不明确')))
+
+  const authorizeOutside = await worker.request('bridge.files.authorize', {
+    workspaceId: wsFixture,
+    path: `${fixtureWorkspaceDisplay}/../outside.txt`
+  })
+  assert.equal(authorizeOutside.status, 'confirmation_required')
+
+  // Ordinary workspace Agent extraction still resolves relative paths against the authorized workspace.
+  const workspaceExtracted = await worker.request('bridge.files.extract', {
+    workspaceId: wsFixture,
+    text: '[相对文件](./summary.json)'
+  })
+  assert.equal(workspaceExtracted.ok, true)
+  assert.equal(workspaceExtracted.sourceKind, 'workspace-agent')
+  assert.equal(workspaceExtracted.candidates.find((item) => item.name === 'summary.json')?.exists, true)
+  await worker.deactivate()
+})
+
+test('Bot Chat selection fields persist backward-compatibly and invalid selections are rejected', async () => {
+  const host = hostFor()
+  const worker = await mountWorker(main, { host })
+  await worker.request('bridge.instance.create', { workspaceId: wsA })
+  const botSelection = {
+    botId: 'bot-a',
+    botName: '研发总管',
+    sessionId: 'sess-home-1111',
+    home: true,
+    homeOf: 'owner',
+    title: 'Home'
+  }
+  const targetSelection = {
+    botId: 'bot-a',
+    botName: '研发总管',
+    sessionId: 'sess-task-2222',
+    home: false,
+    homeOf: null,
+    title: '普通任务'
+  }
+  const updated = await worker.request('bridge.instance.update', {
+    workspaceId: wsA,
+    patch: { selectedBotChat: botSelection, selectedBackfillBotChat: targetSelection, selectedAgentSessionId: null }
+  })
+  assert.equal(updated.instance.selectedBotChat?.sessionId, 'sess-home-1111')
+  assert.equal(updated.instance.selectedBotChat?.botId, 'bot-a')
+  assert.equal(updated.instance.selectedBackfillBotChat?.sessionId, 'sess-task-2222')
+  const got = await worker.request('bridge.instance.get', { workspaceId: wsA })
+  assert.equal(got.instance?.selectedBotChat?.sessionId, 'sess-home-1111')
+  assert.equal(got.instance?.selectedBackfillBotChat?.home, false)
+
+  let rejected = false
+  try {
+    await worker.request('bridge.instance.update', {
+      workspaceId: wsA,
+      patch: { selectedBotChat: { botId: 'bot-a', botName: '研发总管', sessionId: 'bad', home: true, homeOf: null } }
+    })
+  } catch {
+    rejected = true
+  }
+  assert.equal(rejected, true)
+
+  // Instances saved before Bot Chat support have no such fields and still load cleanly.
+  const hostLegacy = hostFor({
+    storage: {
+      ...migrationDoneStorage(),
+      [instanceKey(wsA)]: {
+        schemaVersion: 1,
+        workspaceId: wsA,
+        createdAt: 1,
+        selectedChatGpt: null,
+        selectedAgentSessionId: 'session-a-1234',
+        promptDraft: '',
+        replyDraft: '',
+        mode: 'dispatch',
+        attachments: [],
+        lastDispatch: null,
+        lastBackfill: null
+      }
+    }
+  })
+  const legacyWorker = await mountWorker(main, { host: hostLegacy })
+  const legacy = await legacyWorker.request('bridge.instance.get', { workspaceId: wsA })
+  assert.equal(legacy.instance?.selectedAgentSessionId, 'session-a-1234')
+  assert.equal(legacy.instance?.selectedBotChat, null)
+  assert.equal(legacy.instance?.selectedBackfillBotChat, null)
+  await legacyWorker.deactivate()
+  await worker.deactivate()
+})
+
+test('Bot Chat agent read/send/status reject forged or mismatched selections before touching the CLI', async () => {
+  const host = hostFor({ activeWorkspaceId: wsA })
+  const worker = await mountWorker(main, { host })
+  const selection = {
+    botId: 'bot-a',
+    botName: '研发总管',
+    sessionId: 'sess-home-1111',
+    home: true,
+    homeOf: 'owner',
+    title: 'Home'
+  }
+  const mismatchRead = await worker.request('bridge.agent.read', {
+    workspaceId: wsA,
+    agentSessionId: 'sess-task-2222',
+    botChat: selection
+  })
+  assert.equal(mismatchRead.ok, false)
+  assert.equal(mismatchRead.errorCode, 'session_mismatch')
+  const mismatchSend = await worker.request('bridge.agent.send', {
+    workspaceId: wsA,
+    agentSessionId: 'sess-task-2222',
+    botChat: selection,
+    text: 'hello'
+  })
+  assert.equal(mismatchSend.status, 'failed')
+  assert.equal(mismatchSend.errorCode, 'session_mismatch')
+  const mismatchStatus = await worker.request('bridge.agent.status', {
+    workspaceId: wsA,
+    agentSessionId: 'sess-task-2222',
+    botChat: selection,
+    requestId: 'request-1234'
+  })
+  assert.equal(mismatchStatus.ok, false)
+  assert.equal(mismatchStatus.errorCode, 'session_mismatch')
+  const invalidRead = await worker.request('bridge.agent.read', {
+    workspaceId: wsA,
+    agentSessionId: 'sess-home-1111',
+    botChat: { botId: 'bot-a', botName: '研发总管', sessionId: 'bad', home: true, homeOf: null }
+  })
+  assert.equal(invalidRead.ok, false)
+  assert.equal(invalidRead.errorCode, 'invalid_params')
+  await worker.deactivate()
+})

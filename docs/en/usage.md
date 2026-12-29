@@ -5,12 +5,12 @@ Install and approve the plugin → sign in to ChatGPT in Orca's built-in browser
 
 ## 2. Handoff Workbench
 
-> **Global refresh**: The refresh button left of the settings gear refreshes the focused workspace, Agent sessions, ChatGPT sessions, and workbench state. Drafts, attachments, and still-valid selections are preserved; closed or stale selections are reported explicitly instead of being switched silently. The button spins and is disabled while a refresh is running.
+> **Global refresh**: The refresh button left of the settings gear refreshes the focused workspace, Agent sessions, Bot chats, ChatGPT sessions, and workbench state. Drafts, attachments, and still-valid selections are preserved; closed or stale selections are reported explicitly instead of being switched silently. The button spins and is disabled while a refresh is running.
 1. Choose **Handoff Workbench**.
-2. Select the source Agent and click **Fetch Reply & Files**.
-3. Review the text and auto-detected files; preview or add files manually if needed. Files outside the workspace require per-file confirmation.
-4. Choose the target ChatGPT conversation and click **Backfill to ChatGPT** (fill only) or **Backfill & Send**.
-5. Unsent drafts in the composer are protected; ambiguous send results are never auto-resent.
+2. Select a source Agent session in the current workspace, or expand **Bot chats** to pick a Bot's Home Chat / ordinary chat, then click **Fetch Reply & Files**.
+3. Review the text and auto-detected files; preview or add files manually if needed. Files outside the workspace require per-file confirmation. Relative paths in Bot Chat replies are not guessed and are reported explicitly; use full paths instead.
+4. Choose the target ChatGPT conversation (or expand **Bot chats** to pick a local Bot chat as target) and click **Backfill to ChatGPT**, **Backfill & Send**, or **Send to Bot Chat**.
+5. Unsent drafts in the composer are protected; ambiguous send results are never auto-resent. Sending to a local Bot chat is text-only and requires confirmation; closed chats or paused Bots are never reopened or resumed automatically.
 
 ## 3. Artifact Manager
 - Automatically discovers ChatGPT-generated images and downloadable files grouped by conversation URL, excluding user-uploaded images from misdetection.

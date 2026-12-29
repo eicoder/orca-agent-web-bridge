@@ -6,9 +6,11 @@ import type {
   InstanceGetResult, InstanceCreateResult, AiTabInfo,
   BackfillProgress, BackfillCancelResult, BackfillOperationStatusResult,
   BridgeSettingsResult, InstalledAgentsResult, AgentModelsResult, OutboundPolicyMode,
-  ArtifactPickDownloadDirResult, EnvHealthCheckResult, SkillActionResult, SkillInstallScope
+  ArtifactPickDownloadDirResult, EnvHealthCheckResult, SkillActionResult, SkillInstallScope,
+  AgentStatusResult, BotChatCatalogResult, BotChatInfo, BotInfo, SelectedBotChat, SendAgentResult
 } from './protocol.ts'
 import { reconcileExtractedFiles } from './lib/selection.ts'
+import { botChatLabel, botChatSelectionKey, dedupeBotChatsBySessionId, normalizeBotCatalogResult, normalizeSelectedBotChat } from './lib/bot-chat-model.ts'
 import { createArtifactsView } from './artifacts-view.ts'
 import { createReverseView } from './reverse-view.ts'
 import { bindMiddleEllipsisPaths } from './lib/path-display.ts'
@@ -89,8 +91,12 @@ let globalRefreshing = false
 let globalRefreshSeq = 0
 let globalFeedbackTimer: ReturnType<typeof setTimeout> | undefined
 let focusRefreshTimer: ReturnType<typeof setTimeout> | undefined
-let source: { id: string; title: string; edited: boolean } | null = null
+let source: { id: string; title: string; edited: boolean; kind?: 'workspace-agent' | 'bot-chat' } | null = null
 let picker: 'agent' | 'gpt' | 'workspace' = 'agent'
+let botCatalog: BotChatCatalogResult | null = null
+let botCatalogLoading = false
+let sourceSelectionSeq = 0
+let pendingBotSendRetry: { targetKey: string; text: string; retryRequestId: string } | null = null
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 let extractTimer: ReturnType<typeof setTimeout> | undefined
 let saveQueue: Promise<void> = Promise.resolve()
@@ -174,10 +180,100 @@ const legacyAiTab = (t: { browserPageId: string; url: string; title: string; wor
   conversationTitle: t.title || '未命名对话', label: `ChatGPT · ${t.title || '未命名对话'}`, blank: false
 })
 const aiTabs = (): AiTabInfo[] => scope?.aiTabs || (scope?.chatgptTabs || []).map(legacyAiTab)
-const selectedAgent = () => agents().find(a => a.orcaSessionId === instance?.selectedAgentSessionId)
+const botCatalogChats = (): BotChatInfo[] => (botCatalog?.ok ? dedupeBotChatsBySessionId(botCatalog.chats) : [])
+const botCatalogBots = (): BotInfo[] => (botCatalog?.ok ? botCatalog.bots : [])
+function findCatalogChat(selection: SelectedBotChat | null | undefined): BotChatInfo | undefined {
+  if (!selection || !botCatalog?.ok) return undefined
+  return botCatalog.chats.find(chat => chat.id === selection.sessionId && chat.botId === selection.botId)
+}
+function findCatalogBot(botId: string): BotInfo | undefined {
+  if (!botCatalog?.ok) return undefined
+  return botCatalog.bots.find(bot => bot.id === botId)
+}
+type SourceSelection =
+  | { kind: 'workspace-agent'; sessionId: string; agent: (ReturnType<typeof agents>[number]) | undefined; stale: boolean }
+  | { kind: 'bot-chat'; sessionId: string; selection: SelectedBotChat; live: BotChatInfo | undefined; bot: BotInfo | undefined; stale: boolean }
+function selectedSource(): SourceSelection | null {
+  if (!instance) return null
+  const botSelection = instance.selectedBotChat ? normalizeSelectedBotChat(instance.selectedBotChat) : null
+  if (botSelection) {
+    const live = findCatalogChat(botSelection)
+    const bot = findCatalogBot(botSelection.botId)
+    return {
+      kind: 'bot-chat',
+      sessionId: botSelection.sessionId,
+      selection: botSelection,
+      live,
+      bot,
+      stale: Boolean(botCatalog?.ok && !live)
+    }
+  }
+  if (instance.selectedAgentSessionId) {
+    const agent = agents().find(a => a.orcaSessionId === instance!.selectedAgentSessionId)
+    return { kind: 'workspace-agent', sessionId: instance.selectedAgentSessionId, agent, stale: !agent }
+  }
+  return null
+}
+function agentDisplayName(agent: { agent: string; title?: string } | undefined): string {
+  return agent ? `${agent.agent === 'codex' ? 'Codex' : agent.agent} · ${agent.title || '未命名会话'}` : ''
+}
+function botChatDisplayName(botName: string, chat: { home?: boolean; homeOf?: string | null; title?: string | null }): string {
+  return `${botName} · ${botChatLabel(chat)}`
+}
+function sourceDisplayName(src = selectedSource()): string {
+  if (!src) return ''
+  if (src.kind === 'workspace-agent') return agentDisplayName(src.agent)
+  return botChatDisplayName(src.bot?.name || src.live?.botName || src.selection.botName, src.live ?? src.selection)
+}
+function sourceSelectionKey(src: SourceSelection | null): string {
+  if (!src) return ''
+  return src.kind === 'workspace-agent' ? `workspace:${src.sessionId}` : `bot:${src.selection.botId}:${src.sessionId}`
+}
+type TargetSelection =
+  | { kind: 'web-ai'; tab: AiTabInfo }
+  | { kind: 'bot-chat'; selection: SelectedBotChat; live: BotChatInfo | undefined; bot: BotInfo | undefined; stale: boolean }
+function selectedTarget(): TargetSelection | null {
+  if (!instance) return null
+  const botSelection = instance.selectedBackfillBotChat ? normalizeSelectedBotChat(instance.selectedBackfillBotChat) : null
+  if (botSelection) {
+    const live = findCatalogChat(botSelection)
+    const bot = findCatalogBot(botSelection.botId)
+    return { kind: 'bot-chat', selection: botSelection, live, bot, stale: Boolean(botCatalog?.ok && !live) }
+  }
+  const tab = aiTabs().find(t => t.browserPageId === instance!.selectedChatGpt?.browserPageId && t.url === instance!.selectedChatGpt?.url)
+  return tab ? { kind: 'web-ai', tab } : null
+}
+function targetBotDisplayName(target: Extract<TargetSelection, { kind: 'bot-chat' }>): string {
+  return botChatDisplayName(target.bot?.name || target.live?.botName || target.selection.botName, target.live ?? target.selection)
+}
+function sourceSelectionWarning(): string {
+  if (!instance) return ''
+  if (instance.selectedBotChat) {
+    const src = selectedSource()
+    if (!src || src.kind !== 'bot-chat') return '来源 Bot 聊天选择无效，请重新选择。'
+    if (src.stale) return '所选 Bot 聊天已失效或不可访问，请重新选择；草稿与附件已保留。'
+    if (src.live?.closed) return '所选 Bot 聊天已关闭：可读取历史回复，但无法向其发送消息。'
+    if (src.live?.paused || src.bot?.paused) return '所选 Bot 已暂停：仍可读取历史回复，但发送消息将被拒绝。'
+    return ''
+  }
+  if (instance.selectedAgentSessionId) {
+    const src = selectedSource()
+    if (!src || src.kind !== 'workspace-agent' || !src.agent) return '来源会话已失效，请重新选择；草稿与附件已保留。'
+  }
+  return ''
+}
+function botTargetUnavailableReason(): string {
+  if (!instance?.selectedBackfillBotChat) return ''
+  const target = selectedTarget()
+  if (!target || target.kind !== 'bot-chat') return '目标 Bot 聊天选择无效，请重新选择。'
+  if (target.stale) return '目标 Bot 聊天已失效或不可访问，请重新选择；草稿与附件已保留。'
+  if (target.live?.closed) return '目标 Bot 聊天已关闭，无法发送；请重新选择有效聊天（不会自动重开）。'
+  if (target.live?.paused || target.bot?.paused) return '目标 Bot 已暂停，无法发送；请先在 Orca 中恢复 Bot。'
+  if (instance.attachments.length > 0) return `本地 Bot 聊天仅支持发送正文，请先移除已选的 ${instance.attachments.length} 个附件后再发送。`
+  return ''
+}
 const selectedTab = () => aiTabs().find(t => t.browserPageId === instance?.selectedChatGpt?.browserPageId && t.url === instance.selectedChatGpt.url)
 const targetPlatformName = (tab = selectedTab()) => tab?.platformName || 'AI'
-const agentName = (agent = selectedAgent()) => agent ? `${agent.agent === 'codex' ? 'Codex' : agent.agent} · ${agent.title || '未命名会话'}` : ''
 function syncViewVisibility() {
   const isHandoff = activeView === 'handoff'
   const isArtifacts = activeView === 'artifacts'
@@ -206,8 +302,15 @@ function syncViewVisibility() {
 function render() {
   renderRefreshButtons()
   if (!instance) { syncViewVisibility(); return }
-  const agent = selectedAgent(), tab = selectedTab()
+  const src = selectedSource()
+  const target = selectedTarget()
+  const tab = target?.kind === 'web-ai' ? target.tab : undefined
+  const botTarget = instance.selectedBackfillBotChat ? target?.kind === 'bot-chat' ? target : null : null
+  const isBotTarget = Boolean(instance.selectedBackfillBotChat)
   const valid = scope?.ok === true
+  const sourceStale = Boolean(instance.selectedBotChat)
+    ? Boolean(src?.kind === 'bot-chat' && src.stale)
+    : Boolean(instance.selectedAgentSessionId) && !(src?.kind === 'workspace-agent' && src.agent)
   $('app').setAttribute('aria-busy', String(Boolean(busy)))
   syncViewVisibility()
   const workspace = context?.displayName || scope?.workspace?.name || '当前工作区'
@@ -219,13 +322,20 @@ function render() {
   syncWorkspacePinIndicator()
   $<HTMLButtonElement>('workspace-switcher').disabled = Boolean(busy)
   document.title = `${project} · 交接工作台`
-  $('source-name').textContent = agentName() || (instance.selectedAgentSessionId ? '来源会话已失效 · 重新选择' : '选择 Agent 会话')
-  $('source-button').title = agentName() || '选择当前工作区的 Agent 会话'
-  $('target-name').textContent = tab ? tab.label : (instance.selectedChatGpt ? '目标 AI 对话已失效 · 重新选择' : '选择 AI 对话')
-  $('target-button').title = tab ? `${tab.label}\n${tab.url}` : '选择当前工作区内的 AI 对话'
+  const sourceName = sourceDisplayName(src)
+  $('source-name').textContent = sourceName || (sourceStale ? (instance.selectedBotChat ? '来源 Bot 聊天已失效 · 重新选择' : '来源会话已失效 · 重新选择') : '选择本地会话')
+  $('source-button').title = sourceName || '选择当前工作区或 Bot 聊天会话'
+  const targetName = botTarget
+    ? (botTarget.stale ? '目标 Bot 聊天已失效 · 重新选择' : targetBotDisplayName(botTarget))
+    : tab ? tab.label : (instance.selectedChatGpt ? '目标 AI 对话已失效 · 重新选择' : '选择 AI 对话或 Bot 聊天')
+  $('target-name').textContent = targetName
+  $('target-button').title = botTarget
+    ? (botTarget.stale ? '目标 Bot 聊天已失效' : `${targetBotDisplayName(botTarget)}\n本地 Bot Chat`)
+    : tab ? `${tab.label}\n${tab.url}` : '选择当前工作区内的 AI 对话或本地 Bot 聊天'
   $<HTMLButtonElement>('source-button').disabled = Boolean(busy)
   $<HTMLButtonElement>('target-button').disabled = Boolean(busy)
-  $<HTMLButtonElement>('fetch-button').disabled = Boolean(busy) || !agent || !valid
+  const sourceReadable = Boolean(src) && !sourceStale && (src?.kind === 'bot-chat' || Boolean(src?.kind === 'workspace-agent' && src.agent))
+  $<HTMLButtonElement>('fetch-button').disabled = Boolean(busy) || !sourceReadable || !valid
   $('fetch-label').textContent = busy === 'fetch' ? '正在获取…' : '获取回复及文件'
   const autoSelect = $<HTMLInputElement>('auto-select-files')
   autoSelect.checked = instance.autoSelectFiles !== false
@@ -236,25 +346,39 @@ function render() {
   $('char-count').textContent = `${instance.replyDraft.length.toLocaleString()} 字符`
   $('draft-origin').textContent = source ? `${source.edited ? '已编辑 · ' : '来自 '}${source.title}` : '交接草稿'
   $('draft-origin').title = $('draft-origin').textContent || ''
-  notice('origin-warning', source && source.id !== instance.selectedAgentSessionId ? '正文来自另一会话；切换来源不会替换草稿，点击获取后才会更新。' : '', 'warning')
+  const selectedSourceId = src?.sessionId || ''
+  const originMessages: string[] = []
+  if (source && source.id !== selectedSourceId) originMessages.push('正文来自另一会话；切换来源不会替换草稿，点击获取后才会更新。')
+  const selectionWarning = sourceSelectionWarning()
+  if (selectionWarning) originMessages.push(selectionWarning)
+  notice('origin-warning', originMessages.join(' '), 'warning')
   $('attachment-count').textContent = String(instance.attachments.length)
   const blocked = instance.attachments.some(a => a.outsideWorkspace && !a.confirmedOutside)
+  const botUnavailable = botTargetUnavailableReason()
+  const botReady = valid && Boolean(instance.replyDraft.trim()) && !blocked && !busy && !filesBusy && !botUnavailable && Boolean(botTarget)
   const ready = valid && tab && instance.replyDraft.trim() && !blocked && !busy && !filesBusy
   const backfilling = busy === 'backfill'
-  $<HTMLButtonElement>('backfill-button').disabled = backfilling ? true : !ready
-  $<HTMLButtonElement>('backfill-send-button').disabled = backfilling ? (!activeOperationId || backfillCancelling) : !ready
+  const botSending = backfilling && isBotTarget
+  $<HTMLButtonElement>('backfill-button').disabled = backfilling ? true : isBotTarget ? !botReady : !ready
+  const sendButton = $<HTMLButtonElement>('backfill-send-button')
+  sendButton.hidden = isBotTarget
+  sendButton.disabled = backfilling ? (!activeOperationId || backfillCancelling) : !ready
   $('backfill-label').textContent = backfilling
-    ? (backfillProgress && backfillProgress.total > 0 ? `正在回填 ${backfillProgress.current}/${backfillProgress.total}…` : '正在回填…')
-    : (tab ? `回填到 ${tab.platformName}` : '回填到 AI')
+    ? (botSending ? '正在发送到 Bot Chat…' : backfillProgress && backfillProgress.total > 0 ? `正在回填 ${backfillProgress.current}/${backfillProgress.total}…` : '正在回填…')
+    : isBotTarget ? '发送到 Bot Chat' : (tab ? `回填到 ${tab.platformName}` : '回填到 AI')
   $('backfill-send-label').textContent = backfilling
     ? (backfillCancelling ? '正在取消…' : '取消操作')
     : '回填并发送'
   $('handoff-summary').textContent = instance.attachments.length ? `${instance.attachments.length} 个附件` : ''
   $('readiness').textContent = backfilling
-    ? (backfillCancelling
-        ? '正在取消，等待后台操作终止…'
-        : (backfillSendRequested ? '正在回填正文并上传附件，成功后自动发送，请勿切换目标对话' : '正在填入正文并依次上传附件，请勿切换目标对话'))
-    : busy ? '正在获取来源内容…' : filesBusy ? '正在处理关联文件…' : !valid ? '正在确认工作区范围，请在会话选择器中刷新重试' : blocked ? '请先确认工作区外附件' : !instance.replyDraft.trim() ? '获取 Agent 回复，或直接编写正文' : !tab ? '请选择一个可用的 AI 目标对话' : `已就绪 · 回填后请在 ${tab.platformName} 中检查并发送`
+    ? (botSending
+        ? '正在发送正文到所选本地 Bot 聊天…'
+        : backfillCancelling
+          ? '正在取消，等待后台操作终止…'
+          : (backfillSendRequested ? '正在回填正文并上传附件，成功后自动发送，请勿切换目标对话' : '正在填入正文并依次上传附件，请勿切换目标对话'))
+    : busy ? '正在获取来源内容…' : filesBusy ? '正在处理关联文件…' : !valid ? '正在确认工作区范围，请在会话选择器中刷新重试' : blocked ? '请先确认工作区外附件' : isBotTarget
+      ? (!botTarget ? '目标 Bot 聊天已失效或选择无效，请重新选择' : botUnavailable ? botUnavailable : !instance.replyDraft.trim() ? '获取 Bot 回复，或直接编写正文' : `已就绪 · 将正文发送到 ${botTarget ? targetBotDisplayName(botTarget) : 'Bot 聊天'}`)
+      : !instance.replyDraft.trim() ? '获取 Agent 回复，或直接编写正文' : !tab ? '请选择一个可用的 AI 目标对话' : `已就绪 · 回填后请在 ${tab.platformName} 中检查并发送`
   $<HTMLButtonElement>('add-file-button').disabled = Boolean(busy) || filesBusy
   $<HTMLButtonElement>('confirm-file').disabled = Boolean(busy) || filesBusy
   $<HTMLButtonElement>('clear-draft').disabled = Boolean(busy) || filesBusy || !(instance.replyDraft || instance.attachments.length || candidates.length)
@@ -276,7 +400,7 @@ function renderFiles() {
   $('file-selection-summary').textContent = `已选 ${instance.attachments.length} / ${files.length}`
   $('file-list').innerHTML = files.map((c, index) => {
     const checked = attached.has(key(c))
-    const meta = [bytes(c.size), !c.exists ? '文件不存在' : !selectable(c) ? c.reason || '不可上传' : c.outsideWorkspace ? checked ? '工作区外 · 已确认' : '工作区外 · 需确认' : c.source === 'manual' ? '手动添加' : '来自回复'].join(' · ')
+    const meta = [bytes(c.size), !c.exists ? (c.reason === 'relative_base_ambiguous' ? '相对路径无法确定基准，请改用完整路径' : '文件不存在') : !selectable(c) ? c.reason || '不可上传' : c.outsideWorkspace ? checked ? '工作区外 · 已确认' : '工作区外 · 需确认' : c.source === 'manual' ? '手动添加' : '来自回复'].join(' · ')
     return `<div class="file-row ${selectable(c) ? '' : 'invalid'}"><input type="checkbox" aria-label="选择 ${escape(c.name)}" data-file-index="${index}" ${checked ? 'checked' : ''} ${busy || filesBusy || !selectable(c) && !checked ? 'disabled' : ''}><span class="file-symbol">${escape((c.ext || c.kind).replace('.', '').slice(0, 4))}</span><div class="file-copy"><span class="file-name" title="${escape(c.path)}">${escape(c.label || c.name)}</span><span class="file-meta" title="${escape(c.path)}">${escape(meta)}</span></div>${checked && c.previewable ? `<button class="icon-button preview-file" data-preview-index="${index}" aria-label="预览 ${escape(c.name)}" title="预览文件" ${busy || filesBusy ? 'disabled' : ''}>${svg('eye')}</button>` : `<button class="icon-button file-info" data-info-index="${index}" title="文件详情" aria-label="查看 ${escape(c.name)} 详情">${svg('file')}</button>`}</div>`
   }).join('')
   $('file-list').querySelectorAll<HTMLInputElement>('[data-file-index]').forEach(el => el.onchange = () => void toggleFile(files[Number(el.dataset.fileIndex)]))
@@ -293,7 +417,10 @@ function showDetail(title: string, kind: string, html: string) {
   if (!dialog('detail-dialog').open) dialog('detail-dialog').showModal()
 }
 function showFileInfo(c: FileCandidate) {
-  showDetail(c.name, 'FILE DETAILS', `<dl><dt>完整路径</dt><dd><span class="path-middle" data-middle-path="${escape(c.path)}" title="${escape(c.path)}">${escape(c.path)}</span></dd><dt>文件类型</dt><dd>${escape(c.kind)}</dd><dt>大小</dt><dd>${bytes(c.size)}</dd><dt>状态</dt><dd>${escape(c.reason || (selectable(c) ? '可上传' : '不可上传'))}</dd></dl>`)
+  const status = c.reason === 'relative_base_ambiguous'
+    ? '相对路径无法确定解析基准（Bot 聊天所属工作区与当前项目工作区不同），未自动解析；请使用完整路径或手动添加。'
+    : c.reason || (selectable(c) ? '可上传' : '不可上传')
+  showDetail(c.name, 'FILE DETAILS', `<dl><dt>完整路径</dt><dd><span class="path-middle" data-middle-path="${escape(c.path)}" title="${escape(c.path)}">${escape(c.path)}</span></dd><dt>文件类型</dt><dd>${escape(c.kind)}</dd><dt>大小</dt><dd>${bytes(c.size)}</dd><dt>状态</dt><dd>${escape(status)}</dd></dl>`)
 }
 async function previewFile(c: FileCandidate) {
   if (!instance || busy || filesBusy) return
@@ -396,6 +523,24 @@ function renderRefreshButtons() {
   }
 }
 interface ScopeRefreshOutcome { ok: boolean; cancelled?: boolean; skipped?: boolean; error?: string }
+function botCatalogFailure(error: unknown): BotChatCatalogResult {
+  return {
+    ok: false,
+    supported: true,
+    bots: [],
+    chats: [],
+    errors: [],
+    errorCode: 'bot_catalog_failed',
+    message: sanitizeRefreshError(error)
+  }
+}
+async function refreshBotCatalog(): Promise<BotChatCatalogResult> {
+  try {
+    return normalizeBotCatalogResult(await request<BotChatCatalogResult>('bridge.botChats.list', {}, 20000))
+  } catch (error) {
+    return botCatalogFailure(error)
+  }
+}
 async function refreshScope(light = true, options: { lockHeld?: boolean } = {}): Promise<ScopeRefreshOutcome> {
   if (!options.lockHeld) {
     if (refreshing) return { ok: false, skipped: true }
@@ -404,20 +549,28 @@ async function refreshScope(light = true, options: { lockHeld?: boolean } = {}):
   const seq = ++scopeSeq
   const epochAtStart = epoch
   const wsId = currentWorkspaceId()
+  botCatalogLoading = true
   renderRefreshButtons()
+  if (dialog('session-dialog').open) renderSessions()
   try {
     if (!wsId) throw new Error('当前未连接工作区')
-    const result = await request<ScopeResult>('bridge.scope.targets', { workspaceId: wsId, light }, 45000)
+    const [result, nextBotCatalog] = await Promise.all([
+      request<ScopeResult>('bridge.scope.targets', { workspaceId: wsId, light }, 45000),
+      refreshBotCatalog()
+    ])
     if (destroyed || seq !== scopeSeq || epoch !== epochAtStart || currentWorkspaceId() !== wsId) {
       return { ok: false, cancelled: true }
     }
+    botCatalog = nextBotCatalog
     if (!result.ok) throw new Error(result.message || '无法读取当前工作区的会话')
     scope = result
     // Match the old panel's single-candidate defaults; keep stale saved selections visible.
     if (instance) {
       const defaults: InstanceUpdatePatch = {}
-      if (!instance.selectedAgentSessionId && agents().length === 1) defaults.selectedAgentSessionId = agents()[0].orcaSessionId
-      if (!instance.selectedChatGpt && aiTabs().length === 1) {
+      if (!instance.selectedBotChat && !instance.selectedAgentSessionId && agents().length === 1) {
+        defaults.selectedAgentSessionId = agents()[0].orcaSessionId
+      }
+      if (!instance.selectedBackfillBotChat && !instance.selectedChatGpt && aiTabs().length === 1) {
         const tab = aiTabs()[0]
         defaults.selectedChatGpt = { browserPageId: tab.browserPageId, url: tab.url }
       }
@@ -438,10 +591,12 @@ async function refreshScope(light = true, options: { lockHeld?: boolean } = {}):
     }
     return { ok: false, cancelled: true }
   } finally {
+    botCatalogLoading = false
     if (!options.lockHeld && seq === scopeSeq) {
       refreshing = false
       renderRefreshButtons()
     }
+    if (dialog('session-dialog').open) renderSessions()
   }
 }
 async function refreshAll() {
@@ -473,18 +628,31 @@ async function refreshAll() {
       showGlobalFeedback(`刷新失败：${sanitizeRefreshError(outcome.error || '无法读取当前工作区的会话')}`, 'error', 3600)
       return
     }
-    const staleAgent = Boolean(instance?.selectedAgentSessionId) && !selectedAgent()
-    const staleChat = Boolean(instance?.selectedChatGpt) && !selectedTab()
-    const partialError = scope?.cliAgentsError || scope?.tabsError || ''
-    if (staleAgent || staleChat) {
+    const src = selectedSource()
+    const target = selectedTarget()
+    const staleAgent = Boolean(instance?.selectedBotChat)
+      ? Boolean(botCatalog?.ok && src?.kind === 'bot-chat' && src.stale)
+      : Boolean(instance?.selectedAgentSessionId) && !(src?.kind === 'workspace-agent' && src.agent)
+    const staleBotTarget = Boolean(instance?.selectedBackfillBotChat) && Boolean(botCatalog?.ok && target?.kind === 'bot-chat' && target.stale)
+    const staleChat = !instance?.selectedBackfillBotChat && Boolean(instance?.selectedChatGpt) && !selectedTab()
+    const partialParts: string[] = []
+    if (scope?.cliAgentsError) partialParts.push(scope.cliAgentsError)
+    if (scope?.tabsError) partialParts.push(scope.tabsError)
+    if (botCatalog && botCatalog.supported && (!botCatalog.ok || botCatalog.errors.length > 0)) {
+      partialParts.push(botCatalog.message || (botCatalog.errors[0]?.message ?? 'Bot 聊天列表读取不完整'))
+    }
+    const partialError = partialParts.join('；')
+    if (staleAgent || staleChat || staleBotTarget) {
       const parts: string[] = []
-      if (staleAgent) parts.push('原选择的 Agent 会话已失效')
+      if (staleAgent) parts.push(instance?.selectedBotChat ? '原选择的 Bot 聊天已失效' : '原选择的 Agent 会话已失效')
       if (staleChat) parts.push('原选择的 AI 对话已失效')
+      if (staleBotTarget) parts.push('原选择的 Bot 回填目标已失效')
       showGlobalFeedback(`${parts.join('，')}，请重新选择；草稿与附件已保留。`, 'warning', 4200)
     } else if (partialError) {
       showGlobalFeedback(`已刷新，但部分会话读取失败：${sanitizeRefreshError(partialError)}`, 'warning', 3600)
     } else {
-      showGlobalFeedback(`已刷新：${agents().length} 个 Agent 会话，${aiTabs().length} 个 AI 对话`, 'success', 2400)
+      const botCount = botCatalogChats().length
+      showGlobalFeedback(`已刷新：${agents().length} 个 Agent 会话，${botCount} 个 Bot 聊天，${aiTabs().length} 个 AI 对话`, 'success', 2400)
     }
   } catch (error) {
     if (runId === globalRefreshSeq && !destroyed) {
@@ -505,9 +673,9 @@ function openPicker(kind: 'agent' | 'gpt' | 'workspace') {
     $('session-title').textContent = '切换 / 锁定面板工作区'
     $<HTMLInputElement>('session-search').placeholder = '搜索项目名或路径…'
   } else {
-    $('session-kind').textContent = kind === 'agent' ? 'SOURCE AGENT' : 'DESTINATION AI'
-    $('session-title').textContent = kind === 'agent' ? '选择来源 Agent' : '选择目标 AI 对话'
-    $<HTMLInputElement>('session-search').placeholder = '搜索会话名称…'
+    $('session-kind').textContent = kind === 'agent' ? 'LOCAL SESSIONS' : 'DESTINATION'
+    $('session-title').textContent = kind === 'agent' ? '选择本地会话' : '选择目标对话'
+    $<HTMLInputElement>('session-search').placeholder = kind === 'agent' ? '搜索当前工作区会话或 Bot 聊天…' : '搜索 AI 对话或 Bot 聊天…'
   }
   $<HTMLInputElement>('session-search').value = ''
   renderSessions()
@@ -515,6 +683,65 @@ function openPicker(kind: 'agent' | 'gpt' | 'workspace') {
   $<HTMLInputElement>('session-search').focus()
   if (kind === 'workspace') void refreshWorkspaceList()
   else void refreshScope()
+}
+function selectionFromBotChat(chat: BotChatInfo): SelectedBotChat {
+  return {
+    botId: chat.botId,
+    botName: chat.botName,
+    sessionId: chat.id,
+    home: chat.home,
+    homeOf: chat.homeOf,
+    title: chat.title
+  }
+}
+function botChatGroupHtml(pickerKind: 'agent' | 'gpt', query: string): { html: string; count: number } {
+  const title = '<div class="session-section-title">Bot 聊天</div>'
+  if (botCatalogLoading && !botCatalog) {
+    return { html: `${title}<div class="session-group-hint">正在读取 Bot 与聊天列表…</div>`, count: 0 }
+  }
+  if (!botCatalog) {
+    return { html: `${title}<div class="session-group-hint">尚未读取 Bot 聊天列表，点击刷新重试。</div>`, count: 0 }
+  }
+  if (!botCatalog.supported) {
+    return { html: `${title}<div class="session-group-hint">当前 Orca 版本暂不支持 Bot 聊天接口，已保留原有会话列表。</div>`, count: 0 }
+  }
+  if (!botCatalog.ok) {
+    return { html: `${title}<div class="session-group-hint warning">Bot 聊天列表读取失败：${escape(sanitizeRefreshError(botCatalog.message || '未知错误'))}</div>`, count: 0 }
+  }
+  const bots = botCatalogBots()
+  const chats = botCatalogChats()
+  const sourceBot = pickerKind === 'agent' && instance?.selectedBotChat ? normalizeSelectedBotChat(instance.selectedBotChat) : null
+  const targetBot = pickerKind === 'gpt' && instance?.selectedBackfillBotChat ? normalizeSelectedBotChat(instance.selectedBackfillBotChat) : null
+  let count = 0
+  const parts: string[] = []
+  for (const bot of bots) {
+    const botChats = chats.filter((chat) => chat.botId === bot.id)
+    const botMatches = !query || `${bot.name} ${bot.agent}`.toLocaleLowerCase().includes(query)
+    const matchedChats = botChats.filter((chat) => botMatches || `${botChatLabel(chat)} ${chat.title || ''}`.toLocaleLowerCase().includes(query))
+    if (query && !botMatches && matchedChats.length === 0) continue
+    if (query && matchedChats.length === 0 && !botMatches) continue
+    const chatsToShow = botMatches ? botChats : matchedChats
+    if (query && chatsToShow.length === 0) continue
+    count += chatsToShow.length
+    const rows = chatsToShow.map((chat) => {
+      const selected = pickerKind === 'agent'
+        ? Boolean(sourceBot && sourceBot.botId === chat.botId && sourceBot.sessionId === chat.id)
+        : Boolean(targetBot && targetBot.botId === chat.botId && targetBot.sessionId === chat.id)
+      const label = botChatLabel(chat)
+      const metaParts = [chat.home ? '主聊天' : '普通聊天']
+      if (chat.closed) metaParts.push('已关闭')
+      if (chat.paused) metaParts.push('Bot 已暂停')
+      if (chat.self) metaParts.push('当前聊天')
+      const meta = metaParts.join(' · ')
+      return `<button class="session-option bot-chat-option" title="${escape(`${bot.name} · ${label}\n${meta}`)}" aria-current="${selected}" data-session="${escape(chat.id)}" data-session-kind="bot" data-bot-id="${escape(chat.botId)}"><span class="session-symbol bot">${svg('agent')}</span><span class="option-copy"><span class="option-title" title="${escape(label)}">${escape(label)}</span><span class="option-meta">${escape(meta)}</span></span>${selected ? svg('check') : ''}</button>`
+    }).join('')
+    parts.push(`<div class="session-bot-group"><div class="session-bot-name"><span>${escape(bot.name)}</span>${bot.paused ? '<span class="bot-state-badge">已暂停</span>' : ''}</div>${rows || '<div class="session-group-hint">暂无聊天。</div>'}</div>`)
+  }
+  const body = parts.join('') || '<div class="session-group-hint">未发现 Bot 聊天。</div>'
+  const errors = botCatalog.errors.length
+    ? `<div class="session-group-hint warning">${escape(botCatalog.errors.map((item) => `${item.botName}：${item.message}`).join('；'))}</div>`
+    : ''
+  return { html: `${title}${body}${errors}`, count }
 }
 function renderSessions() {
   const query = $<HTMLInputElement>('session-search').value.toLocaleLowerCase().trim()
@@ -554,17 +781,66 @@ function renderSessions() {
     })
     return
   }
-  const rows = picker === 'agent' ? agents().map(a => ({ id: a.orcaSessionId, title: a.title || '未命名会话', meta: a.agent, status: a.state, selected: a.orcaSessionId === instance?.selectedAgentSessionId }))
-    : aiTabs().map(t => ({ id: t.browserPageId, title: t.label, meta: t.url, status: '', selected: t.browserPageId === instance?.selectedChatGpt?.browserPageId && t.url === instance?.selectedChatGpt?.url }))
-  const filtered = rows.filter(row => `${row.title} ${row.meta}`.toLocaleLowerCase().includes(query))
-  $('session-list').innerHTML = filtered.map(row => `<button class="session-option" title="${escape(`${row.title}\n${row.meta}`)}" aria-current="${row.selected}" data-session="${escape(row.id)}"><span class="session-symbol ${picker === 'gpt' ? 'gpt' : ''}">${svg(picker === 'agent' ? 'agent' : 'chat')}</span><span class="option-copy"><span class="option-title" title="${escape(row.title)}">${escape(row.title)}</span><span class="option-meta" title="${escape(row.meta)}">${row.status ? `<span class="status-dot ${escape(row.status)}"></span>${escape(({ working: '执行中', done: '已结束', waiting: '等待中', blocked: '需处理' } as Record<string, string>)[row.status] || row.status)} · ` : ''}${escape(row.meta)}</span></span>${row.selected ? svg('check') : ''}</button>`).join('') || `<div class="list-empty">${query ? '没有匹配的会话，试试其他关键词。' : picker === 'agent' ? '当前工作区暂无 Chat Agent 会话。<br>先在 Orca 中打开 Agent（新建的空白 Agent 需先发送一条消息激活），再刷新列表。' : '当前工作区暂无 AI 对话。<br>先在 Orca 浏览器打开 ChatGPT、Gemini、DeepSeek、Kimi 或豆包的聊天页面，再刷新列表。'}</div>`
-  $('session-footnote').textContent = `${rows.length} 个${picker === 'agent' ? ' Agent 会话' : ' AI 对话'} · 仅显示当前工作区`
-  $('session-list').querySelectorAll<HTMLElement>('[data-session]').forEach(el => el.onclick = () => {
+  const botSelection = instance?.selectedBotChat ? normalizeSelectedBotChat(instance.selectedBotChat) : null
+  const targetBotSelection = instance?.selectedBackfillBotChat ? normalizeSelectedBotChat(instance.selectedBackfillBotChat) : null
+  const botChats = botCatalogChats()
+  const botSessionIds = new Set(botChats.map((chat) => chat.id))
+  const botGroup = botChatGroupHtml(picker, query)
+  const groupTitle = picker === 'agent' ? '当前工作区' : 'AI 对话'
+  const workspaceRows = picker === 'agent'
+    ? agents().filter((a) => !botSessionIds.has(a.orcaSessionId)).map((a) => {
+        const rowKey = `workspace:${a.orcaSessionId}`
+        const title = a.title || '未命名会话'
+        const meta = a.agent
+        const haystack = `${title} ${meta}`.toLocaleLowerCase()
+        return { rowKey, id: a.orcaSessionId, kind: 'workspace' as const, title, meta, status: a.state, icon: 'agent' as const,
+          selected: !botSelection && a.orcaSessionId === instance?.selectedAgentSessionId, haystack }
+      })
+    : aiTabs().map((t) => {
+        const rowKey = `ai:${t.browserPageId}:${t.url}`
+        const haystack = `${t.label} ${t.url}`.toLocaleLowerCase()
+        return { rowKey, id: t.browserPageId, kind: 'ai' as const, title: t.label, meta: t.url, status: '', icon: 'chat' as const,
+          selected: !targetBotSelection && t.browserPageId === instance?.selectedChatGpt?.browserPageId && t.url === instance?.selectedChatGpt?.url, haystack }
+      })
+  const visibleRows = workspaceRows.filter((row) => !query || row.haystack.includes(query))
+  const statusLabel = (status: string) => ({ working: '执行中', done: '已结束', waiting: '等待中', blocked: '需处理' } as Record<string, string>)[status] || status
+  const rowHtml = (row: typeof visibleRows[number]) => `<button class="session-option" title="${escape(`${row.title}\n${row.meta}`)}" aria-current="${row.selected}" data-session="${escape(row.id)}" data-session-kind="${row.kind}"><span class="session-symbol ${row.icon === 'chat' ? 'gpt' : ''}">${svg(row.icon)}</span><span class="option-copy"><span class="option-title" title="${escape(row.title)}">${escape(row.title)}</span><span class="option-meta">${row.status ? `<span class="status-dot ${escape(row.status)}"></span>${escape(statusLabel(row.status))} · ` : ''}${escape(row.meta)}</span></span>${row.selected ? svg('check') : ''}</button>`
+  const emptyWorkspace = query
+    ? '<div class="session-group-hint">没有匹配的会话。</div>'
+    : picker === 'agent'
+      ? '<div class="session-empty-hint">当前工作区暂无 Chat Agent 会话。<br>先在 Orca 中打开 Agent（新建的空白 Agent 需先发送一条消息激活），再刷新列表。</div>'
+      : '<div class="session-empty-hint">当前工作区暂无 AI 对话。<br>先在 Orca 浏览器打开 ChatGPT、Gemini、DeepSeek、Kimi 或豆包的聊天页面，再刷新列表。</div>'
+  $('session-list').innerHTML = `<div class="session-section-title">${groupTitle}</div>${visibleRows.map(rowHtml).join('') || emptyWorkspace}${botGroup.html}`
+  $('session-footnote').textContent = picker === 'agent'
+    ? `${visibleRows.length} 个当前工作区会话 · ${botGroup.count} 个 Bot 聊天 · 仅显示当前工作区与 Bot 聊天`
+    : `${visibleRows.length} 个 AI 对话 · ${botGroup.count} 个 Bot 聊天`
+  $('session-list').querySelectorAll<HTMLElement>('[data-session-kind]').forEach(el => el.onclick = () => {
     if (!instance || busy) return
-    if (picker === 'agent') { patch({ selectedAgentSessionId: el.dataset.session! }); notice('source-feedback') }
-    else {
-      const tab = aiTabs().find(t => t.browserPageId === el.dataset.session)
-      if (tab) patch({ selectedChatGpt: { browserPageId: tab.browserPageId, url: tab.url } })
+    const kind = el.dataset.sessionKind
+    const id = el.dataset.session || ''
+    if (picker === 'agent') {
+      if (kind === 'bot') {
+        const botId = el.dataset.botId || ''
+        const chat = botCatalogChats().find((item) => item.id === id && item.botId === botId)
+        if (chat) {
+          sourceSelectionSeq++
+          patch({ selectedBotChat: selectionFromBotChat(chat), selectedAgentSessionId: null })
+        }
+      } else {
+        sourceSelectionSeq++
+        patch({ selectedAgentSessionId: id, selectedBotChat: null })
+      }
+      notice('source-feedback')
+    } else {
+      pendingBotSendRetry = null
+      if (kind === 'bot') {
+        const botId = el.dataset.botId || ''
+        const chat = botCatalogChats().find((item) => item.id === id && item.botId === botId)
+        if (chat) patch({ selectedBackfillBotChat: selectionFromBotChat(chat), selectedChatGpt: null })
+      } else {
+        const tab = aiTabs().find((item) => item.browserPageId === id)
+        if (tab) patch({ selectedChatGpt: { browserPageId: tab.browserPageId, url: tab.url }, selectedBackfillBotChat: null })
+      }
       notice('backfill-feedback')
     }
     dialog('session-dialog').close()
@@ -576,10 +852,11 @@ async function extractFiles(text: string, mode: 'refresh' | 'merge' = 'merge') {
   const t = ticket(), seq = ++extractSeq
   const previous = candidates
   let autoSelectItems: { path: string; source: 'auto' }[] = []
+  const sourceKind = selectedSource()?.kind === 'bot-chat' ? 'bot-chat' : source?.kind === 'bot-chat' ? 'bot-chat' : 'workspace-agent'
   filesBusy = true
   render()
   try {
-    const result = await request<ExtractFilesResult>('bridge.files.extract', { workspaceId: t.id, text })
+    const result = await request<ExtractFilesResult>('bridge.files.extract', { workspaceId: t.id, text, sourceKind })
     if (!current(t) || seq !== extractSeq) return
     if (!result.ok) throw new Error(result.message || '识别文件失败')
     const selected = new Set(instance!.attachments.map(a => pathKey(a.realPath)))
@@ -596,7 +873,8 @@ async function extractFiles(text: string, mode: 'refresh' | 'merge' = 'merge') {
       autoSelectItems = reconciled.autoSelectCandidates.map(candidate => ({ path: candidate.path, source: 'auto' as const }))
       patch({ attachments: reconciled.attachments })
     }
-    notice('file-feedback', '')
+    if (result.warnings && result.warnings.length > 0) notice('file-feedback', result.warnings.join('；'), 'warning')
+    else notice('file-feedback', '')
   } catch (error) { if (current(t) && seq === extractSeq) notice('file-feedback', `文件识别失败：${errorText(error)}`, 'error') }
   finally {
     if (current(t) && seq === extractSeq) {
@@ -607,32 +885,59 @@ async function extractFiles(text: string, mode: 'refresh' | 'merge' = 'merge') {
   }
 }
 async function fetchReply() {
-  const agent = selectedAgent()
-  if (!instance || !agent || busy) return
+  const src = selectedSource()
+  if (!instance || !src || busy) return
+  if (src.stale || (src.kind === 'workspace-agent' && !src.agent)) {
+    notice('source-feedback', sourceSelectionWarning() || '来源会话已失效，请重新选择。', 'error')
+    return
+  }
   // Draft replacement is reviewable; never discard user edits on an accidental fetch.
   if (instance.replyDraft.trim() && (source?.edited || !source)) {
     confirmAction('替换当前正文？', '获取最新回复将替换当前正文。手动添加的附件会保留。', '获取并替换', () => void performFetch())
   } else await performFetch()
 }
 async function performFetch() {
-  const agent = selectedAgent()
-  if (!instance || !agent || busy) return
+  const src = selectedSource()
+  if (!instance || !src || busy) return
+  if (src.stale || (src.kind === 'workspace-agent' && !src.agent)) {
+    notice('source-feedback', sourceSelectionWarning() || '来源会话已失效，请重新选择。', 'error')
+    return
+  }
   const t = ticket()
+  const selectionSeq = sourceSelectionSeq
+  const selectionKey = sourceSelectionKey(src)
+  const sessionId = src.kind === 'workspace-agent' ? src.agent!.orcaSessionId : src.selection.sessionId
+  const selectedLabel = sourceDisplayName(src)
   busy = 'fetch'; render(); notice('source-feedback')
   clearTimeout(extractTimer); extractSeq++
   try {
-    const result = await request<AgentReadResult>('bridge.agent.read', { workspaceId: t.id, agentSessionId: agent.orcaSessionId, limit: 50, ...activeScopeMode() })
-    if (!current(t)) return
+    const result = src.kind === 'bot-chat'
+      ? await request<AgentReadResult>('bridge.agent.read', {
+          workspaceId: t.id,
+          agentSessionId: sessionId,
+          botChat: src.selection,
+          limit: 50,
+          ...activeScopeMode()
+        })
+      : await request<AgentReadResult>('bridge.agent.read', { workspaceId: t.id, agentSessionId: sessionId, limit: 50, ...activeScopeMode() })
+    if (!current(t) || selectionSeq !== sourceSelectionSeq || sourceSelectionKey(selectedSource()) !== selectionKey) return
     if (!result.ok) throw new Error(result.message || '获取回复失败')
+    if (result.agentSessionId && result.agentSessionId !== sessionId) throw new Error('返回的会话与当前选择不一致，已忽略。')
     const latest = result.messages[0]
-    if (!latest) throw new Error('该会话尚无可读取的回复，稍后可重试。')
-    source = { id: agent.orcaSessionId, title: agent.title || agent.agent, edited: false }
+    if (!latest) {
+      if (src.kind === 'bot-chat' && result.chatClosed) throw new Error('该 Bot 聊天已关闭且没有可读取的回复。')
+      if (result.state === 'working' || result.agentState === 'working') throw new Error('该会话仍在生成回复，尚未产生可读取的回复，请稍后重试。')
+      throw new Error('该会话尚无可读取的回复，稍后可重试。')
+    }
+    source = { id: sessionId, title: selectedLabel, edited: false, kind: src.kind }
     draftRevision++
     patch({ replyDraft: latest.text })
     notice('backfill-feedback')
-    notice('source-feedback', result.state === 'working' ? 'Agent 仍在执行，当前回复可能不完整。' : `已获取最新回复 · ${latest.text.length.toLocaleString()} 字符${latest.truncated || result.limited ? ' · 来源内容已截断' : ''}`)
+    const workingHint = result.state === 'working' || result.agentState === 'working' ? 'Agent 仍在执行，当前回复可能不完整。' : ''
+    const closedHint = result.chatClosed ? '该 Bot 聊天已关闭，已读取历史回复。' : ''
+    notice('source-feedback', [closedHint, workingHint].filter(Boolean).join(' ') || `已获取最新回复 · ${latest.text.length.toLocaleString()} 字符${latest.truncated || result.limited ? ' · 来源内容已截断' : ''}`)
     await extractFiles(latest.text, 'refresh')
-  } catch (error) { if (current(t)) notice('source-feedback', errorText(error)) }
+  } catch (error) { if (current(t) && selectionSeq === sourceSelectionSeq) notice('source-feedback', errorText(error)) }
   finally { if (current(t)) { busy = ''; render() } }
 }
 function confirmAction(title: string, message: string, label: string, onConfirm: () => void) {
@@ -804,6 +1109,114 @@ async function backfill(sendAfter = false) {
   finally { if (current(t)) { resetBackfillOperationState(); busy = ''; backfillSendRequested = false; render() } }
 }
 
+function requestBotChatSend() {
+  if (!instance || busy || filesBusy) return
+  if (!instance.replyDraft.trim()) {
+    notice('backfill-feedback', '交接正文不能为空。', 'error')
+    return
+  }
+  if (instance.attachments.some((a) => a.outsideWorkspace && !a.confirmedOutside)) {
+    notice('backfill-feedback', '存在未确认的工作区外附件，请先确认授权。', 'error')
+    return
+  }
+  const reason = botTargetUnavailableReason()
+  if (reason) {
+    notice('backfill-feedback', reason, 'error')
+    return
+  }
+  const target = selectedTarget()
+  if (!target || target.kind !== 'bot-chat') {
+    notice('backfill-feedback', '请先选择有效的本地 Bot 聊天。', 'error')
+    return
+  }
+  const label = targetBotDisplayName(target)
+  const text = instance.replyDraft
+  const preview = text.length > 280 ? `${text.slice(0, 280)}…` : text
+  const requestId = pendingBotSendRetry && pendingBotSendRetry.targetKey === botChatSelectionKey(target.selection) && pendingBotSendRetry.text === text
+    ? `\n\n上次发送结果未知，本次将以同一请求 ID（${pendingBotSendRetry.retryRequestId}）重放，不会重复发送。`
+    : ''
+  confirmAction(
+    '发送到本地 Bot 聊天？',
+    `目标：${label}\n\n将发送以下正文（${text.length} 字符）：\n${preview}${requestId}\n\n不会自动创建、重开或重置聊天；发送失败不会自动重试或切换目标。`,
+    '确认发送',
+    () => void performBotChatSend(target.selection)
+  )
+}
+async function performBotChatSend(selection: SelectedBotChat) {
+  if (!instance || busy || filesBusy) return
+  const currentTarget = selectedTarget()
+  if (!currentTarget || currentTarget.kind !== 'bot-chat' || currentTarget.selection.botId !== selection.botId || currentTarget.selection.sessionId !== selection.sessionId) return
+  const t = ticket(), revision = draftRevision
+  const text = instance.replyDraft
+  const targetKey = botChatSelectionKey(selection)
+  const retryRequestId =
+    pendingBotSendRetry && pendingBotSendRetry.targetKey === targetKey && pendingBotSendRetry.text === text
+      ? pendingBotSendRetry.retryRequestId
+      : undefined
+  busy = 'backfill'; backfillSendRequested = true; render(); notice('backfill-feedback')
+  clearTimeout(extractTimer); extractSeq++
+  await flushSave()
+  if (!current(t)) return
+  if (saveError) {
+    busy = ''; backfillSendRequested = false
+    notice('backfill-feedback', '草稿尚未保存成功，请点击“保存失败 · 重试”后再发送。', 'error')
+    render()
+    return
+  }
+  try {
+    const result = await request<SendAgentResult>('bridge.agent.send', {
+      workspaceId: t.id,
+      agentSessionId: selection.sessionId,
+      botChat: selection,
+      text,
+      ...(retryRequestId ? { retryRequestId } : {}),
+      ...activeScopeMode()
+    }, 45000)
+    if (!current(t)) return
+    if (result.instance) instance = { ...instance, lastDispatch: result.instance.lastDispatch }
+    const currentTarget = selectedTarget()
+    const sameTarget = currentTarget?.kind === 'bot-chat'
+      && currentTarget.selection.botId === selection.botId
+      && currentTarget.selection.sessionId === selection.sessionId
+    if (!sameTarget) return
+    if (result.status === 'accepted' || result.status === 'queued') {
+      pendingBotSendRetry = null
+      const requestId = result.requestId || result.receipt?.requestId || ''
+      let statusText = ''
+      if (requestId) {
+        try {
+          const status = await request<AgentStatusResult>('bridge.agent.status', {
+            workspaceId: t.id,
+            agentSessionId: selection.sessionId,
+            botChat: selection,
+            requestId,
+            timeoutSeconds: 1,
+            ...activeScopeMode()
+          }, 12000)
+          if (current(t) && status.ok) statusText = `当前状态：${status.completion?.label || status.rawStatus || status.agentState || '未知'}`
+        } catch {
+          // Status check is best-effort; the send request itself already succeeded.
+        }
+      }
+      if (!current(t)) return
+      if (draftRevision === revision) {
+        candidates = []; source = null
+        patch({ replyDraft: '', attachments: [] })
+        notice('file-feedback'); notice('source-feedback')
+      }
+      const queuedText = result.status === 'queued' ? '消息已进入队列，将在当前任务完成后处理。' : ''
+      notice('backfill-feedback', `${result.message || queuedText || '已发送到 Bot 聊天。'}${requestId ? ` 请求 ID：${requestId}` : ''}${statusText ? ` · ${statusText}` : ''}`, 'success')
+    } else if (result.status === 'unknown') {
+      if (result.retryRequestId) pendingBotSendRetry = { targetKey, text, retryRequestId: result.retryRequestId }
+      notice('backfill-feedback', `${result.message || '发送结果未知，未自动重发。'}${result.retryRequestId ? ` 重试请求 ID：${result.retryRequestId}（再次确认发送将使用同一请求 ID 重放，不会重复发送）` : ''}`, 'warning')
+    } else {
+      if (result.retryRequestId) pendingBotSendRetry = { targetKey, text, retryRequestId: result.retryRequestId }
+      notice('backfill-feedback', result.message || '发送失败。', 'error')
+    }
+  } catch (error) { if (current(t)) notice('backfill-feedback', `发送失败：${errorText(error)}。当前内容已保留。`, 'error') }
+  finally { if (current(t)) { backfillSendRequested = false; busy = ''; render() } }
+}
+
 async function resolveDesiredWorkspaceContext(): Promise<WorkspaceContext | null> {
   if (pinnedWorkspaceId) {
     const listRes = await request<WorkspaceListResult>('bridge.workspace.list')
@@ -836,8 +1249,9 @@ async function loadWorkspace(options: { skipScopeRefresh?: boolean; preserveRefr
     }
     // Queue the old workspace's pending patch before replacing its identity.
     void flushSave()
-    epoch++; scopeSeq++; extractSeq++; draftRevision++
+    epoch++; scopeSeq++; extractSeq++; draftRevision++; sourceSelectionSeq++
     context = resolvedContext; instance = null; scope = null; candidates = []; source = null
+    botCatalog = null; botCatalogLoading = false; pendingBotSendRetry = null
     resetBackfillOperationState()
     busy = ''; backfillSendRequested = false; filesBusy = false; pendingPatch = {}; saveError = false
     if (!options.preserveRefreshLock) {
@@ -862,7 +1276,7 @@ async function loadWorkspace(options: { skipScopeRefresh?: boolean; preserveRefr
     instance = res.instance
     if (!instance) {
       renderRefreshButtons()
-      initialState('建立你的第一份交接', '获取 Agent 的最新回复，整理正文与文件，再回填到 AI 对话。', '创建交接工作台', () => void createWorkspaceInstance(id, e))
+      initialState('建立你的第一份交接', '获取本地 Agent 或 Bot 聊天的回复，整理正文与文件，再回填到 AI 对话或本地 Bot 聊天。', '创建交接工作台', () => void createWorkspaceInstance(id, e))
       return
     }
     const cached = unsavedDrafts.get(id)
@@ -1333,10 +1747,14 @@ $('refresh-sessions').onclick = () => {
 $('refresh-source').onclick = () => void refreshScope(false)
 $('refresh-target').onclick = () => void refreshScope(false)
 $('fetch-button').onclick = () => void fetchReply()
-$('backfill-button').onclick = () => void backfill(false)
+$('backfill-button').onclick = () => {
+  if (instance?.selectedBackfillBotChat) requestBotChatSend()
+  else void backfill(false)
+}
 $('backfill-send-button').onclick = () => {
   if (busy === 'backfill') { void cancelActiveOperation(); return }
-  void backfill(true)
+  if (instance?.selectedBackfillBotChat) requestBotChatSend()
+  else void backfill(true)
 }
 $<HTMLInputElement>('auto-select-files').onchange = event => {
   if (!instance || busy) return

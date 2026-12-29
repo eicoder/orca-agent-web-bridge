@@ -13,10 +13,12 @@ import type {
   MigrationStatus,
   OperationMode,
   SelectedAttachment,
+  SelectedBotChat,
   SelectedChatGpt,
   WorkspaceInstance
 } from '../protocol.ts'
 import { asJson, errorInfo, invalidParams, jsonSafe } from './cli.ts'
+import { normalizeSelectedBotChat } from './bot-chat-model.ts'
 import { listWorkspaces } from './workspace.ts'
 
 export const STORAGE_SCHEMA_VERSION = 1
@@ -213,6 +215,8 @@ export function normalizeInstance(raw: unknown, workspaceId: string): WorkspaceI
       typeof record.selectedAgentSessionId === 'string' && record.selectedAgentSessionId.length > 0
         ? record.selectedAgentSessionId.slice(0, 256)
         : null,
+    selectedBotChat: normalizeSelectedBotChat(record.selectedBotChat),
+    selectedBackfillBotChat: normalizeSelectedBotChat(record.selectedBackfillBotChat),
     promptDraft: typeof record.promptDraft === 'string' ? record.promptDraft.slice(0, MAX_DRAFT_CHARS) : '',
     replyDraft: typeof record.replyDraft === 'string' ? record.replyDraft.slice(0, MAX_DRAFT_CHARS) : '',
     mode: record.mode === 'collect' ? 'collect' : 'dispatch',
@@ -250,6 +254,8 @@ function validatePatch(patch: unknown): InstanceUpdatePatch {
   const allowed = [
     'selectedChatGpt',
     'selectedAgentSessionId',
+    'selectedBotChat',
+    'selectedBackfillBotChat',
     'promptDraft',
     'replyDraft',
     'mode',
@@ -280,6 +286,16 @@ function validatePatch(patch: unknown): InstanceUpdatePatch {
     ) {
       result.selectedAgentSessionId = record.selectedAgentSessionId.trim()
     } else invalidParams('selectedAgentSessionId 格式无效。')
+  }
+  for (const key of ['selectedBotChat', 'selectedBackfillBotChat'] as const) {
+    if (key in record) {
+      if (record[key] === null) result[key] = null
+      else {
+        const selected: SelectedBotChat | null = normalizeSelectedBotChat(record[key])
+        if (!selected) invalidParams(`${key} 格式无效。`)
+        result[key] = selected
+      }
+    }
   }
   if ('promptDraft' in record) {
     if (typeof record.promptDraft !== 'string' || record.promptDraft.length > MAX_DRAFT_CHARS) {
@@ -336,6 +352,8 @@ export function applyInstancePatch(instance: WorkspaceInstance, patch: InstanceU
   const next: WorkspaceInstance = { ...instance }
   if (patch.selectedChatGpt !== undefined) next.selectedChatGpt = patch.selectedChatGpt
   if (patch.selectedAgentSessionId !== undefined) next.selectedAgentSessionId = patch.selectedAgentSessionId
+  if (patch.selectedBotChat !== undefined) next.selectedBotChat = patch.selectedBotChat
+  if (patch.selectedBackfillBotChat !== undefined) next.selectedBackfillBotChat = patch.selectedBackfillBotChat
   if (patch.promptDraft !== undefined) next.promptDraft = patch.promptDraft
   if (patch.replyDraft !== undefined) next.replyDraft = patch.replyDraft
   if (patch.mode !== undefined) next.mode = patch.mode
@@ -372,6 +390,8 @@ export async function instanceCreate(
     createdAt: Date.now(),
     selectedChatGpt: null,
     selectedAgentSessionId: null,
+    selectedBotChat: null,
+    selectedBackfillBotChat: null,
     promptDraft: '',
     replyDraft: '',
     mode: 'dispatch',
@@ -437,6 +457,8 @@ function normalizeLegacyInstance(raw: unknown, encodedKeyWorkspaceId: string): W
     createdAt: record.createdAt,
     selectedChatGpt: selectedChatGpt ?? null,
     selectedAgentSessionId,
+    selectedBotChat: null,
+    selectedBackfillBotChat: null,
     promptDraft: typeof record.promptDraft === 'string' ? record.promptDraft.slice(0, MAX_DRAFT_CHARS) : '',
     replyDraft: typeof record.replyDraft === 'string' ? record.replyDraft.slice(0, MAX_DRAFT_CHARS) : '',
     mode: record.mode === 'collect' ? 'collect' : 'dispatch',
