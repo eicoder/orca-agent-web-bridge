@@ -1,5 +1,18 @@
 # AWB Bot Chat 文件识别与路径解析实施记录
 
+## 发布完成记录：1.1.0
+
+- 代码已提交并推送：`c6e9968`，分支 `eicoder/awb-botchat-path-resolution`；提交带Codex attribution。
+- [代码PR #1](https://github.com/eicoder/orca-agent-web-bridge/pull/1) 已合并；main合并提交 `4489f70bc27f30112a03c6587a3990ba2625f0df`，没有绕过审核或CI要求（仓库保护规则、规则集、workflow、PR检查均为空）。
+- 注解标签 `v1.1.0` 已推送，精确指向上述main合并提交；GitHub API读取标签版本为1.1.0。
+- [GitHub Release](https://github.com/eicoder/orca-agent-web-bridge/releases/tag/v1.1.0) 已正式发布，非草稿、非预发布；附带 `orca-agent-web-bridge-1.1.0.zip`，1,644,015字节。
+- 发布包SHA-256：`12b06b018213af68193192345b059039cc88713eca8f27f4ab670e3d8ac5c9f4`，与GitHub asset digest一致；ZIP目录检查不含node_modules、test-fixtures或.orca运行缓存。
+- 插件Git标签安装渠道已更新，可使用 `orca plugin install eicoder/orca-agent-web-bridge@v1.1.0`；仓库无独立目录或商店发布流程，没有进行或宣称商店上架。未修改用户已安装插件配置，只有本轮验收使用的开发产物加载为1.1.0。
+
+最终门禁：87/87自动化、兼容TS5.6.3类型检查、Release构建审计0发现和插件validate均通过；代码自审发现的正文更新后旧授权竞态已修复再跑门禁。真实宿主额外验证见release-host.json；真实状态截图及用户验收沿用上节记录。没有明确授权的真实发送测试会话，未执行真实上传/回填发送；原生选择取消、完整点击流程和深色交互仍明确标未新增实测，未将请求测试当作点击通过。既有敏感文件规则未接入面板直传的独立待办继续保留，当前解析目录不改变授权根或免除跨区确认，不构成本轮新增权限绕过。
+
+此发布结果采用独立文档提交补记，已发布标签与产物保持不变；因此ZIP内实现报告属于发布前快照，仓库main中的本记录为最终状态。工作区生成缓存、构建ZIP及测试链接均按.gitignore留在本地，不进入Git；无意外备份或调试文件。最终工作区干净状态在提交本记录后核查并随worker_done回报。
+
 ## 正式发布检查：1.1.0（2026-12-31）
 
 用户已确认功能和UI体验验收通过，授权发布。原最新版本为1.0.0-rc.6，无独立版本规范、package.json或CI workflow；依用户指定的向后兼容Minor规则确定1.1.0，更新manifest、CHANGELOG、中英使用和安装文档。GitHub账号具备ADMIN权限，main无分支保护、规则集为空；发布前远端main与本地基线同为709f3d4a4d06c142bb01e69286120a3998abfe7c。Git直连失败后仅通过本机已启用的系统代理完成fetch，不修改全局Git配置、不绕过保护。
