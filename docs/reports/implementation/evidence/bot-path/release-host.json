@@ -1,0 +1,184 @@
+[
+  {
+    "name": "bridge.files.resolution",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.resolution",
+        "result": {
+          "mode": "manual",
+          "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution",
+          "valid": true,
+          "source": "project"
+        }
+      }
+    }
+  },
+  {
+    "name": "bridge.files.resolution",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.resolution",
+        "result": {
+          "mode": "manual",
+          "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution",
+          "valid": true,
+          "source": "project"
+        }
+      }
+    }
+  },
+  {
+    "name": "bridge.files.resolution",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.resolution",
+        "result": {
+          "mode": "auto",
+          "path": null,
+          "valid": true,
+          "source": "auto"
+        }
+      }
+    }
+  },
+  {
+    "name": "bridge.files.extract",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.extract",
+        "result": {
+          "ok": true,
+          "workspaceId": "folder:1b395e1c-de80-4250-b898-d75840a52f25",
+          "sourceKind": "bot-chat",
+          "relativeBase": "manual",
+          "resolution": {
+            "mode": "manual",
+            "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution",
+            "valid": true,
+            "source": "project"
+          },
+          "candidates": [
+            {
+              "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\README.md",
+              "realPath": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\README.md",
+              "name": "README.md",
+              "exists": true,
+              "kind": "markdown",
+              "ext": ".md",
+              "size": 18821,
+              "mtimeMs": 1798697770220.83,
+              "isDirectory": false,
+              "isRegularFile": true,
+              "symlink": false,
+              "previewable": true,
+              "uploadable": true,
+              "outsideWorkspace": true,
+              "requiresConfirmation": true,
+              "source": "relative-link",
+              "label": "README"
+            },
+            {
+              "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\docs",
+              "realPath": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\docs",
+              "name": "docs",
+              "exists": true,
+              "kind": "directory",
+              "ext": "",
+              "size": null,
+              "mtimeMs": 1798690182400.12,
+              "isDirectory": true,
+              "isRegularFile": false,
+              "symlink": false,
+              "previewable": false,
+              "uploadable": false,
+              "outsideWorkspace": true,
+              "requiresConfirmation": true,
+              "source": "relative-link",
+              "label": "docs"
+            }
+          ],
+          "durationMs": 255
+        }
+      }
+    }
+  },
+  {
+    "name": "bridge.files.authorize",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.authorize",
+        "result": {
+          "status": "confirmation_required",
+          "candidate": {
+            "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\README.md",
+            "realPath": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\README.md",
+            "name": "README.md",
+            "exists": true,
+            "kind": "markdown",
+            "ext": ".md",
+            "size": 18821,
+            "mtimeMs": 1798697770220.83,
+            "isDirectory": false,
+            "isRegularFile": true,
+            "symlink": false,
+            "previewable": true,
+            "uploadable": true,
+            "outsideWorkspace": true,
+            "requiresConfirmation": true,
+            "source": "auto"
+          },
+          "message": "该文件位于当前工作区之外，必须由用户明确确认后才能添加为附件或读取。"
+        }
+      }
+    }
+  },
+  {
+    "name": "bridge.files.resolution",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.resolution",
+        "result": {
+          "mode": "auto",
+          "path": null,
+          "valid": true,
+          "source": "auto"
+        }
+      }
+    }
+  },
+  {
+    "name": "bridge.files.resolution",
+    "exitCode": 0,
+    "result": {
+      "ok": true,
+      "result": {
+        "pluginKey": "local.agent-bridge",
+        "name": "bridge.files.resolution",
+        "result": {
+          "mode": "auto",
+          "path": null,
+          "valid": true,
+          "source": "auto"
+        }
+      }
+    }
+  }
+]

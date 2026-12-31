@@ -1,5 +1,7 @@
 # Usage Guide
 
+Version 1.1.0 adds a separate file resolution directory for each Bot Chat. Choose “Use current project directory” or select a directory when relative paths need a base. The directory menu lets you change it or return to automatic mode. A directory selection does not grant blanket access or permission to send its files; outside-workspace attachments still require confirmation. Clearing the reply clears old detection results while preserving manually added attachments.
+
 ## 1. First-Time Flow
 Install and approve the plugin → sign in to ChatGPT in Orca's built-in browser → install the Skill in Settings & Workspace → enable workspace outbound policy → start using AWB.
 

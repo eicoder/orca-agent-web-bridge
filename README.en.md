@@ -74,20 +74,20 @@
 
 ### Option 1: Install from GitHub
 
-> **Current status**: The repository and `v1.0.0-rc.6` tag have been pushed to GitHub. `orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6` has been verified to resolve the latest commit and reach the approval prompt. Nothing is written locally until you re-run with `--approve <fingerprint>` as prompted.
+> **Version update**: 1.1.0 adds per-chat file resolution directories, compact directory settings and grouped errors, and fixes stale errors after clearing a reply. The commands below install 1.1.0. The Git approval flow was previously verified with rc.6; review the requested access before re-running with `--approve <fingerprint>`.
 
 Requirements: Orca Desktop `>= 1.4.291` (verified on `1.4.311`, Windows).
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6
+orca plugin install eicoder/orca-agent-web-bridge@v1.1.0
 ```
 
 You can also use the full Git URL with an explicit version tag:
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.1.0
 # Or via SSH:
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.1.0
 ```
 
 > The repository root itself contains `orca-plugin.json`, so Orca reads the plugin manifest directly after cloning. No manual packaging is required.

@@ -1,0 +1,94 @@
+﻿{
+  "ok": true,
+  "result": {
+    "path": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\dist\\orca-agent-web-bridge",
+    "file": "D:\\orca\\workspaces\\orca-agent-bridge-poc\\awb-botchat-path-resolution\\dist\\orca-agent-web-bridge\\orca-plugin.json",
+    "kind": "plugin",
+    "valid": true,
+    "errors": [],
+    "plugin": {
+      "pluginKey": "local.agent-bridge",
+      "name": "Agent Web Bridge",
+      "version": "1.1.0",
+      "needsApproval": true,
+      "grants": {
+        "execution": "trusted-worker",
+        "executionDescription": "Runs its own code in a separate Node.js process on the Orca host, with your user account’s access to that machine.",
+        "capabilities": [
+          {
+            "kind": "workspace:read",
+            "description": "Read your projects and workspaces (names, branches, paths and agent status) and the terminals in them, and get notified when they change"
+          },
+          {
+            "kind": "agent:read",
+            "description": "Get notified when agent status changes"
+          },
+          {
+            "kind": "storage:own",
+            "description": "Store data in the plugin's own storage folder"
+          }
+        ],
+        "contributions": [
+          {
+            "kind": "panels",
+            "name": "Agent Web Bridge"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 打开面板"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 打开产物管理"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 打开协作记录"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 打开设置"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 开始协作"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 结束协作"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 停止当前任务"
+          },
+          {
+            "kind": "commands",
+            "name": "Agent Web Bridge: 查看协作状态"
+          },
+          {
+            "kind": "events",
+            "name": "workspace.changed"
+          },
+          {
+            "kind": "events",
+            "name": "agent.status.changed"
+          },
+          {
+            "kind": "keybindings",
+            "name": "Mod+Alt+Shift+B",
+            "detail": "open-panel"
+          },
+          {
+            "kind": "statusBarItems",
+            "name": "Agent Web Bridge"
+          },
+          {
+            "kind": "mcpServers",
+            "name": "agent-web-bridge",
+            "detail": "node -e const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),url=require('node:url');const k=String(process.env.ORCA_RUNTIME_ID||'local'…"
+          }
+        ]
+      }
+    }
+  }
+}
