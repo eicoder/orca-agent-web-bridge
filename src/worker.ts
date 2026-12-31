@@ -18,6 +18,8 @@ import {
 } from './lib/agents.ts'
 import { executeBackfillOperation } from './lib/browser.ts'
 import { listBotChatsCatalog } from './lib/bot-chats.ts'
+import { botPathConfig } from './lib/bot-path.ts'
+import { pickDownloadDirNative } from './lib/artifacts/downloader.ts'
 import {
   cancelBackfillOperation,
   getBackfillOperationStatus,
@@ -226,6 +228,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('bridge.botChats.list', async () => listBotChatsCatalog())
 
   orca.panels.handle('bridge.files.extract', async (input) => extractFilesFromText(orca, input))
+  orca.panels.handle('bridge.files.resolution', async (input: any) => {
+    if (input.action === 'pick') {
+      const picked = await pickDownloadDirNative(undefined, 'resolution')
+      if (!picked.ok || picked.cancelled) return picked
+      return botPathConfig(orca, { ...input, action: 'set', path: picked.selectedPath })
+    }
+    return botPathConfig(orca, input)
+  })
   orca.panels.handle('bridge.files.scan', async (input) => scanDirectory(orca, input))
   orca.panels.handle('bridge.files.authorize', async (input) => authorizeFile(orca, input))
   orca.panels.handle('bridge.files.preview', async (input) => previewFile(orca, input))

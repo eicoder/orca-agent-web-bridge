@@ -14,6 +14,7 @@ import type {
 } from '../protocol.ts'
 import { errorInfo, jsonSafe } from './cli.ts'
 import { listWorkspaces } from './workspace.ts'
+import { botPathConfig } from './bot-path.ts'
 
 export const MAX_PREVIEW_BYTES = 256 * 1024
 export const MAX_PREVIEW_CHARS = 120000
@@ -520,7 +521,7 @@ function ambiguousRelativeCandidate(mention: PathMention): FileCandidate {
 
 export async function extractFilesFromText(
   orca: OrcaWorkerApi,
-  input: { workspaceId?: unknown; text?: unknown; sourceKind?: unknown } | undefined
+  input: { workspaceId?: unknown; text?: unknown; sourceKind?: unknown; botChat?: unknown } | undefined
 ): Promise<ExtractFilesResult> {
   const startedAt = Date.now()
   const workspaceId = typeof input?.workspaceId === 'string' ? input.workspaceId.trim() : ''
@@ -536,21 +537,29 @@ export async function extractFilesFromText(
     return jsonSafe({ ok: false, code: 'workspace_not_found', message: '工作区不在 workspace.list 中。', workspaceId, candidates: [], durationMs: Date.now() - startedAt })
   }
   const mentions = extractPathMentions(input.text)
+  const config = sourceKind === 'bot-chat' && input.botChat ? await botPathConfig(orca, { botChat: input.botChat }) : null
+  const base = config?.valid && config.path ? config.path : null
   const candidates: FileCandidate[] = []
   const warnings: string[] = []
   const seen = new Set<string>()
   for (const mention of mentions) {
     if (candidates.length >= MAX_EXTRACTED_CANDIDATES) break
     const normalizedMention = normalizeLocalPathInput(mention.rawPath)
-    if (sourceKind === 'bot-chat' && !isDefiniteAbsoluteLocalPath(mention.rawPath)) {
+    const absolute = isDefiniteAbsoluteLocalPath(mention.rawPath)
+    // Globs and implementation directories are references, never automatic attachments.
+    if (/[*?]|\{[^{}]*,[^{}]*\}/.test(normalizedMention) || /(?:^|[\\/])(?:node_modules|\.git|\.orca)(?:[\\/]|$)/i.test(normalizedMention)) continue
+    const line = input.text.split(/\r?\n/).find(line => line.includes(mention.rawPath)) || ''
+    const context = line.split(/[；;。]/).find(part => part.includes(mention.rawPath)) || line
+    const fileContext = /文件|附件|报告|路径|配置|file|attachment|report|config|path/i.test(context) || mention.source.includes('link')
+    const methodContext = /方法|调用|函数|method|call|function/i.test(context)
+    const pathFeature = /[\\/]/.test(normalizedMention)
+    if (!absolute && !pathFeature && (methodContext && !fileContext || !fileContext && !base && sourceKind === 'bot-chat')) continue
+    if (sourceKind === 'bot-chat' && !absolute && !base) {
       const candidate = ambiguousRelativeCandidate(mention)
       const dedupeKey = `relative:${comparablePath(resolve(candidate.path))}`
       if (!seen.has(dedupeKey)) {
         seen.add(dedupeKey)
         candidates.push(candidate)
-        if (warnings.length < 20) {
-          warnings.push(`相对路径「${candidate.path}」的解析基准不明确（Bot 聊天所属工作区与当前项目工作区不同），未自动解析；请使用完整路径或手动添加。`)
-        }
       }
       continue
     }
@@ -558,11 +567,21 @@ export async function extractFilesFromText(
       /^[A-Za-z]:[\\/]/.test(normalizedMention) && /\s/.test(normalizedMention)
         ? await resolveBareWindowsWithSpaces(roots, mention)
         : {
-            candidate: await inspectPath(roots, mention.rawPath, { source: mention.source, label: mention.label }),
+            candidate: await inspectPath(roots, base && !absolute ? resolve(base, normalizedMention) : mention.rawPath, { source: mention.source, label: mention.label }),
             mention
           }
     const candidate = resolved.candidate
-    if (!candidate.exists && mention.source === 'relative-bare' && !/^\.\.?[\\/]/.test(mention.rawPath)) continue
+    if (base && !absolute && candidate.realPath) {
+      const realBase = await realpath(base)
+      if (isWithinOrEqual(base, candidate.path) && !isWithinOrEqual(realBase, candidate.realPath)) {
+        candidate.kind = 'blocked'
+        candidate.reason = 'symlink_escape'
+        candidate.uploadable = false
+        candidate.previewable = false
+        candidate.requiresConfirmation = false
+      }
+    }
+    if (!candidate.exists && !fileContext && mention.source === 'relative-bare' && !/^\.\.?[\\/]/.test(mention.rawPath)) continue
     const dedupeKey = comparablePath(candidate.exists && candidate.realPath ? candidate.realPath : resolve(candidate.path))
     if (seen.has(dedupeKey)) {
       const existing = candidates.find(
@@ -576,11 +595,14 @@ export async function extractFilesFromText(
     if (mention.label && !candidate.label) candidate.label = mention.label
     candidates.push(candidate)
   }
+  const ambiguousCount = candidates.filter(file => file.reason === 'relative_base_ambiguous').length
+  if (ambiguousCount) warnings.push(`部分相对路径解析基准不明确（${ambiguousCount} 项）`)
   return jsonSafe({
     ok: true,
     workspaceId,
     sourceKind,
-    relativeBase: sourceKind === 'bot-chat' ? 'ambiguous' : 'workspace',
+    relativeBase: sourceKind === 'bot-chat' ? base ? 'manual' : 'ambiguous' : 'workspace',
+    resolution: config,
     ...(warnings.length ? { warnings } : {}),
     candidates,
     durationMs: Date.now() - startedAt

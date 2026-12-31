@@ -1,0 +1,65 @@
+[
+  {
+    "name": "bridge.files.resolution",
+    "ok": true,
+    "executable": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.exe",
+    "args": [
+      "plugin",
+      "dev",
+      "request",
+      "local.agent-bridge",
+      "bridge.files.resolution",
+      "--data",
+      "{\"botChat\":{\"botId\":\"awb-acceptance-only\",\"botName\":\"Acceptance\",\"sessionId\":\"12345678-abcd-1234-abcd-123456789012\",\"home\":false},\"action\":\"set\",\"path\":\"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\",\"source\":\"project\"}",
+      "--json"
+    ],
+    "exitCode": 0,
+    "stdout": "{\n  \"ok\": true,\n  \"result\": {\n    \"pluginKey\": \"local.agent-bridge\",\n    \"name\": \"bridge.files.resolution\",\n    \"result\": {\n      \"mode\": \"manual\",\n      \"path\": \"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\",\n      \"valid\": true,\n      \"source\": \"project\"\n    }\n  }\n}\n",
+    "stderr": "",
+    "timedOut": false,
+    "outputTruncated": false,
+    "durationMs": 277
+  },
+  {
+    "name": "bridge.files.extract",
+    "ok": true,
+    "executable": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.exe",
+    "args": [
+      "plugin",
+      "dev",
+      "request",
+      "local.agent-bridge",
+      "bridge.files.extract",
+      "--data",
+      "{\"workspaceId\":\"identity:wt2:local:56bb6e1f-255f-4972-b96c-2d7084e3a59f\",\"botChat\":{\"botId\":\"awb-acceptance-only\",\"botName\":\"Acceptance\",\"sessionId\":\"12345678-abcd-1234-abcd-123456789012\",\"home\":false},\"sourceKind\":\"bot-chat\",\"text\":\"?? `README.md` ??? `docs/`????? `history.close`?`prototype/**`\"}",
+      "--json"
+    ],
+    "exitCode": 0,
+    "stdout": "{\n  \"ok\": true,\n  \"result\": {\n    \"pluginKey\": \"local.agent-bridge\",\n    \"name\": \"bridge.files.extract\",\n    \"result\": {\n      \"ok\": true,\n      \"workspaceId\": \"identity:wt2:local:56bb6e1f-255f-4972-b96c-2d7084e3a59f\",\n      \"sourceKind\": \"bot-chat\",\n      \"relativeBase\": \"manual\",\n      \"resolution\": {\n        \"mode\": \"manual\",\n        \"path\": \"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\",\n        \"valid\": true,\n        \"source\": \"project\"\n      },\n      \"candidates\": [\n        {\n          \"path\": \"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\\\\README.md\",\n          \"realPath\": \"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\\\\README.md\",\n          \"name\": \"README.md\",\n          \"exists\": true,\n          \"kind\": \"markdown\",\n          \"ext\": \".md\",\n          \"size\": 18809,\n          \"mtimeMs\": 1798690182584.2166,\n          \"isDirectory\": false,\n          \"isRegularFile\": true,\n          \"symlink\": false,\n          \"previewable\": true,\n          \"uploadable\": true,\n          \"outsideWorkspace\": false,\n          \"requiresConfirmation\": false,\n          \"source\": \"relative-bare\"\n        },\n        {\n          \"path\": \"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\\\\docs\",\n          \"realPath\": \"D:\\\\orca\\\\workspaces\\\\orca-agent-bridge-poc\\\\awb-botchat-path-resolution\\\\docs\",\n          \"name\": \"docs\",\n          \"exists\": true,\n          \"kind\": \"directory\",\n          \"ext\": \"\",\n          \"size\": null,\n          \"mtimeMs\": 1798690182400.12,\n          \"isDirectory\": true,\n          \"isRegularFile\": false,\n          \"symlink\": false,\n          \"previewable\": false,\n          \"uploadable\": false,\n          \"outsideWorkspace\": false,\n          \"requiresConfirmation\": false,\n          \"source\": \"relative-bare\"\n        }\n      ],\n      \"durationMs\": 20\n    }\n  }\n}\n",
+    "stderr": "",
+    "timedOut": false,
+    "outputTruncated": false,
+    "durationMs": 278
+  },
+  {
+    "name": "bridge.files.resolution",
+    "ok": true,
+    "executable": "C:\\Users\\Lenovo\\AppData\\Local\\Programs\\orca\\resources\\bin\\orca.exe",
+    "args": [
+      "plugin",
+      "dev",
+      "request",
+      "local.agent-bridge",
+      "bridge.files.resolution",
+      "--data",
+      "{\"botChat\":{\"botId\":\"awb-acceptance-only\",\"botName\":\"Acceptance\",\"sessionId\":\"12345678-abcd-1234-abcd-123456789012\",\"home\":false},\"action\":\"reset\"}",
+      "--json"
+    ],
+    "exitCode": 0,
+    "stdout": "{\n  \"ok\": true,\n  \"result\": {\n    \"pluginKey\": \"local.agent-bridge\",\n    \"name\": \"bridge.files.resolution\",\n    \"result\": {\n      \"mode\": \"auto\",\n      \"path\": null,\n      \"valid\": true,\n      \"source\": \"auto\"\n    }\n  }\n}\n",
+    "stderr": "",
+    "timedOut": false,
+    "outputTruncated": false,
+    "durationMs": 280
+  }
+]

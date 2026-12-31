@@ -74,20 +74,20 @@
 
 ### 方式一：从 GitHub 安装
 
-> **当前状态**：仓库与 `v1.0.0-rc.6` 标签已推送至 GitHub；`orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6` 已实测可解析到最新提交并正确进入权限确认流程。首次安装需按提示执行 `--approve <fingerprint>` 才会写入本地。
+> **版本更新**：1.1.0 支持 Bot Chat 会话级解析目录、紧凑目录设置和合并异常提示，并修复清空正文后的旧状态残留。以下命令安装 1.1.0；历史 rc.6 已验证 Git 安装权限确认流程，首次安装仍须核对权限并按提示执行 `--approve <fingerprint>`。
 
 前置条件：Orca 桌面版 `>= 1.4.291`（当前实测版本 `1.4.311`），Windows 已实测。
 
 ```bash
-orca plugin install eicoder/orca-agent-web-bridge@v1.0.0-rc.6
+orca plugin install eicoder/orca-agent-web-bridge@v1.1.0
 ```
 
 也可以使用完整 Git 地址并指定版本标签：
 
 ```bash
-orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
+orca plugin install https://github.com/eicoder/orca-agent-web-bridge.git --ref v1.1.0
 # 或使用 SSH：
-orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.0.0-rc.6
+orca plugin install git@github.com:eicoder/orca-agent-web-bridge.git --ref v1.1.0
 ```
 
 > 仓库根目录即包含 `orca-plugin.json`，Orca 安装 Git 仓库时直接读取根目录插件清单，无需手动整理安装文件。

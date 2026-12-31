@@ -86,6 +86,22 @@ let backfillRequestStarted = false
 let pendingLocalCancel = false
 let progressTimer: ReturnType<typeof setTimeout> | undefined
 let filesBusy = false
+let resolutionLoadingKey = ''
+let resolutionConfig: ExtractFilesResult['resolution'] = null
+let resolutionOwner = ''
+
+function invalidateExtraction() {
+  clearTimeout(extractTimer)
+  extractSeq++
+  filesBusy = false
+  candidates = candidates.filter(candidate => candidate.source === 'manual')
+  const owner = `${epoch}:${sourceSelectionKey(selectedSource())}`
+  const changedSource = owner !== resolutionOwner
+  if (changedSource) { resolutionConfig = null; resolutionLoadingKey = '' }
+  resolutionOwner = owner
+  renderResolution({ ok: true, workspaceId: instance?.workspaceId || '', candidates: [], durationMs: 0, resolution: resolutionConfig })
+  if (changedSource) $('path-resolution').dataset.selection = ''
+}
 let refreshing = false
 let globalRefreshing = false
 let globalRefreshSeq = 0
@@ -304,6 +320,18 @@ function render() {
   if (!instance) { syncViewVisibility(); return }
   const src = selectedSource()
   const target = selectedTarget()
+  const resolutionKey = `${epoch}:${sourceSelectionKey(src)}`
+  if ($('path-resolution').dataset.selection !== resolutionKey) {
+    $('path-resolution').hidden = true
+    if (src?.kind === 'bot-chat' && resolutionLoadingKey !== resolutionKey) {
+      resolutionLoadingKey = resolutionKey
+      const t = ticket()
+      const seq = extractSeq
+      void request<NonNullable<ExtractFilesResult['resolution']>>('bridge.files.resolution', { botChat: src.selection }).then(resolution => {
+        if (current(t) && seq === extractSeq && resolutionKey === `${epoch}:${sourceSelectionKey(selectedSource())}`) renderResolution({ ok: true, workspaceId: t.id, candidates: [], durationMs: 0, resolution })
+      }).catch(() => { if (resolutionLoadingKey === resolutionKey) resolutionLoadingKey = '' })
+    }
+  }
   const tab = target?.kind === 'web-ai' ? target.tab : undefined
   const botTarget = instance.selectedBackfillBotChat ? target?.kind === 'bot-chat' ? target : null : null
   const isBotTarget = Boolean(instance.selectedBackfillBotChat)
@@ -387,7 +415,7 @@ function render() {
 }
 function renderFiles() {
   if (!instance) return
-  const files = mergeFiles(candidates, instance.attachments.filter(a => !candidates.some(c => key(c) === pathKey(a.realPath))).map(attachmentCandidate))
+  const files = mergeFiles(candidates, instance.attachments.filter(a => !candidates.some(c => key(c) === pathKey(a.realPath))).map(attachmentCandidate)).filter(file => file.exists || file.source === 'manual')
   const attached = new Set(instance.attachments.map(a => pathKey(a.realPath)))
   $('files-empty').hidden = Boolean(files.length) || filesBusy
   $('files-toolbar').hidden = !files.length
@@ -818,6 +846,7 @@ function renderSessions() {
     if (!instance || busy) return
     const kind = el.dataset.sessionKind
     const id = el.dataset.session || ''
+    const previousSourceKey = sourceSelectionKey(selectedSource())
     if (picker === 'agent') {
       if (kind === 'bot') {
         const botId = el.dataset.botId || ''
@@ -831,6 +860,11 @@ function renderSessions() {
         patch({ selectedAgentSessionId: id, selectedBotChat: null })
       }
       notice('source-feedback')
+      if (previousSourceKey !== sourceSelectionKey(selectedSource())) {
+        invalidateExtraction()
+        candidates = candidates.filter(candidate => candidate.source === 'manual')
+        patch({ attachments: instance.attachments.filter(attachment => attachment.source === 'manual') })
+      }
     } else {
       pendingBotSendRetry = null
       if (kind === 'bot') {
@@ -847,17 +881,60 @@ function renderSessions() {
   })
 }
 
+function renderResolution(result: ExtractFilesResult) {
+  const box = $('path-resolution')
+  const src = selectedSource()
+  resolutionOwner = `${epoch}:${sourceSelectionKey(src)}`
+  resolutionConfig = result.resolution
+  box.dataset.selection = resolutionOwner
+  box.hidden = false
+  const groups = new Map<string, FileCandidate[]>()
+  for (const file of result.candidates) {
+    if (!file.reason || file.uploadable || file.isDirectory) continue
+    const group = groups.get(file.reason) || []
+    group.push(file); groups.set(file.reason, group)
+  }
+  const labels: Record<string, string> = { relative_base_ambiguous: '相对路径待解析', file_not_found: '文件不存在', broken_link_or_inaccessible: '路径不可访问', symlink_escape: '路径越界' }
+  const pending = groups.has('relative_base_ambiguous')
+  const config = result.resolution
+  const button = (id: string, label: string) => `<button type="button" class="resolution-action" id="${id}">${label}</button>`
+  const menu = `<details class="resolution-menu"><summary title="解析目录设置" aria-label="解析目录设置">···</summary><div>${button('resolve-other', config?.path ? '更改目录' : '选择目录')}${config?.path ? button('resolve-reset', '恢复自动模式') : button('resolve-project', '使用当前项目目录')}</div></details>`
+  const name = config?.path?.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || config?.path
+  const directory = src?.kind === 'bot-chat' ? config?.path
+    ? `<div class="resolution-directory"><span title="${escape(`${config.path} · ${config.source === 'project' ? '用户指定当前项目' : '用户选择'}`)}">${svg('file')} ${escape(name)}</span>${menu}</div>${config.valid ? '' : '<div class="resolution-invalid">解析目录已失效，请更改目录。</div>'}`
+    : !pending ? `<div class="resolution-idle">${menu}</div>` : '' : ''
+  const issues = [...groups].map(([reason, files]) => `<details class="resolution-issue"><summary><span>${files.length} 项${escape(labels[reason] || reason)}</span><span>查看详情</span></summary>${files.map(file => `<p>${escape(file.path)}：${escape(labels[reason] || reason)}</p>`).join('')}</details>`).join('')
+  box.innerHTML = directory + issues + (src?.kind === 'bot-chat' && pending && !config?.path ? `<div class="resolution-actions">${button('resolve-project', '使用当前项目目录')}${button('resolve-other', '选择目录')}</div>` : '')
+  box.hidden = !box.innerHTML
+  if (src?.kind !== 'bot-chat') return
+  const t = ticket(), selectionKey = sourceSelectionKey(src)
+  const change = async (action: string) => {
+    try {
+      invalidateExtraction()
+      const result = await request<{ cancelled?: boolean; ok?: boolean; message?: string }>('bridge.files.resolution', { botChat: src.selection, action, ...(action === 'set' ? { path: scope?.workspace?.path, source: 'project' } : {}) }, 190000)
+      if (!current(t) || selectionKey !== sourceSelectionKey(selectedSource())) return
+      if (result.ok === false) throw new Error(result.message || '目录选择失败')
+      await extractFiles(instance!.replyDraft, 'refresh')
+    } catch (error) { if (current(t)) notice('file-feedback', errorText(error), 'error') }
+  }
+  for (const [id, action] of [['resolve-project', 'set'], ['resolve-other', 'pick'], ['resolve-reset', 'reset']]) {
+    const control = document.getElementById(id)
+    if (control) control.onclick = () => void change(action)
+  }
+}
 async function extractFiles(text: string, mode: 'refresh' | 'merge' = 'merge') {
   if (!instance) return
   const t = ticket(), seq = ++extractSeq
   const previous = candidates
+  const selectionKey = sourceSelectionKey(selectedSource())
   let autoSelectItems: { path: string; source: 'auto' }[] = []
   const sourceKind = selectedSource()?.kind === 'bot-chat' ? 'bot-chat' : source?.kind === 'bot-chat' ? 'bot-chat' : 'workspace-agent'
   filesBusy = true
   render()
   try {
-    const result = await request<ExtractFilesResult>('bridge.files.extract', { workspaceId: t.id, text, sourceKind })
-    if (!current(t) || seq !== extractSeq) return
+    const src = selectedSource()
+    const result = await request<ExtractFilesResult>('bridge.files.extract', { workspaceId: t.id, text, sourceKind, ...(src?.kind === 'bot-chat' ? { botChat: src.selection } : {}) })
+    if (!current(t) || seq !== extractSeq || selectionKey !== sourceSelectionKey(selectedSource())) return
     if (!result.ok) throw new Error(result.message || '识别文件失败')
     const selected = new Set(instance!.attachments.map(a => pathKey(a.realPath)))
     const base = mode === 'refresh' ? previous.filter(c => c.source === 'manual') : previous.filter(c => c.source === 'manual' || selected.has(key(c)))
@@ -873,8 +950,8 @@ async function extractFiles(text: string, mode: 'refresh' | 'merge' = 'merge') {
       autoSelectItems = reconciled.autoSelectCandidates.map(candidate => ({ path: candidate.path, source: 'auto' as const }))
       patch({ attachments: reconciled.attachments })
     }
-    if (result.warnings && result.warnings.length > 0) notice('file-feedback', result.warnings.join('；'), 'warning')
-    else notice('file-feedback', '')
+    renderResolution(result)
+    notice('file-feedback', '')
   } catch (error) { if (current(t) && seq === extractSeq) notice('file-feedback', `文件识别失败：${errorText(error)}`, 'error') }
   finally {
     if (current(t) && seq === extractSeq) {
@@ -910,6 +987,7 @@ async function performFetch() {
   const selectedLabel = sourceDisplayName(src)
   busy = 'fetch'; render(); notice('source-feedback')
   clearTimeout(extractTimer); extractSeq++
+  invalidateExtraction()
   try {
     const result = src.kind === 'bot-chat'
       ? await request<AgentReadResult>('bridge.agent.read', {
@@ -950,27 +1028,30 @@ function confirmAction(title: string, message: string, label: string, onConfirm:
 }
 function clearDraft() {
   if (!instance || busy || filesBusy) return
-  confirmAction('清空正文与关联文件？', '将清空当前交接正文及所有关联文件，不会删除本地文件。来源和目标会话保留。', '确认清空', () => {
+  confirmAction('清空正文与识别文件？', '将清空正文和自动识别结果，保留手动添加的附件，不会删除本地文件。来源和目标会话保留。', '确认清空', () => {
     clearTimeout(extractTimer)
     extractSeq++; draftRevision++
-    candidates = []; source = null
+    invalidateExtraction(); source = null
     $('file-form').hidden = true
     $<HTMLInputElement>('file-path').value = ''
     for (const id of ['source-feedback', 'file-feedback', 'backfill-feedback', 'origin-warning']) notice(id)
-    patch({ replyDraft: '', attachments: [] })
+    patch({ replyDraft: '', attachments: instance!.attachments.filter(attachment => attachment.source === 'manual') })
     void flushSave()
   })
 }
 async function authorizeFiles(items: { path: string; source: 'manual' | 'auto' }[], confirmOutside = false) {
   if (!instance || (busy && busy !== 'fetch') || filesBusy) return
   const t = ticket()
+  const selectionKey = sourceSelectionKey(selectedSource())
+  const revision = draftRevision, sequence = extractSeq
+  const valid = () => current(t) && selectionKey === sourceSelectionKey(selectedSource()) && revision === draftRevision && sequence === extractSeq
   const outside: typeof items = []
   const errors: string[] = []
   filesBusy = true; render(); notice('file-feedback')
   try {
     for (const item of items) {
       const result = await request<FileAuthorizeResult>('bridge.files.authorize', { workspaceId: t.id, ...item, confirmOutside })
-      if (!current(t)) return
+      if (!valid()) return
       if (result.status === 'error') { errors.push(result.message); continue }
       candidates = mergeFiles(candidates, [result.candidate])
       if (result.status === 'confirmation_required') { outside.push(item); continue }
@@ -981,11 +1062,11 @@ async function authorizeFiles(items: { path: string; source: 'manual' | 'auto' }
         patch({ attachments: [...map.values()] })
       }
     }
-    if (outside.length) confirmAction('添加工作区外文件？', `以下文件位于当前工作区之外，确认后允许读取并用于回填：\n${outside.map(item => item.path).join('\n')}`, '确认添加', () => void authorizeFiles(outside, true))
+    if (outside.length) confirmAction('添加工作区外文件？', `以下文件位于当前工作区之外，确认后允许读取并用于回填：\n${outside.map(item => item.path).join('\n')}`, '确认添加', () => { if (valid()) void authorizeFiles(outside, true) })
     if (errors.length) notice('file-feedback', errors.join('；'), 'error')
     else if (!outside.length) { $<HTMLInputElement>('file-path').value = ''; $('file-form').hidden = true }
-  } catch (error) { if (current(t)) notice('file-feedback', errorText(error), 'error') }
-  finally { if (current(t)) { filesBusy = false; render() } }
+  } catch (error) { if (valid()) notice('file-feedback', errorText(error), 'error') }
+  finally { if (valid()) { filesBusy = false; render() } }
 }
 async function toggleFile(c: FileCandidate) {
   if (!instance || busy || filesBusy) return
@@ -1096,6 +1177,7 @@ async function backfill(sendAfter = false) {
     const confirmed = result.ok && result.status === 'success' && result.body.status === 'filled' && result.body.verified && result.attachments.length === attachments.length && result.attachments.every(a => a.status === 'uploaded') && attachments.every(a => uploaded.has(pathKey(a.path))) && sendConfirmed
     if (confirmed && draftRevision === revision) {
       candidates = []; source = null
+      invalidateExtraction()
       patch({ replyDraft: '', attachments: [], lastBackfill: result.instance?.lastBackfill || instance!.lastBackfill })
       notice('file-feedback'); notice('source-feedback')
       notice('backfill-feedback', `${result.message} 本次交接内容已清空。`, 'success')
@@ -1201,6 +1283,7 @@ async function performBotChatSend(selection: SelectedBotChat) {
       if (!current(t)) return
       if (draftRevision === revision) {
         candidates = []; source = null
+        invalidateExtraction()
         patch({ replyDraft: '', attachments: [] })
         notice('file-feedback'); notice('source-feedback')
       }
@@ -1312,6 +1395,7 @@ async function finishLoad(skipScopeRefresh = false) {
   $('save-state').textContent = '已保存'; $('save-state').classList.remove('error')
   $('save-state').title = saveHelp
   render()
+  if (instance) await extractFiles(instance.replyDraft)
   if (!skipScopeRefresh) await refreshScope(false)
 }
 async function openSettingsDialog() {
@@ -1770,7 +1854,8 @@ $('reply-editor').oninput = () => {
   const text = $<HTMLTextAreaElement>('reply-editor').value
   if (source) source.edited = true
   draftRevision++; extractSeq++; filesBusy = false
-  patch({ replyDraft: text }); notice('backfill-feedback')
+  invalidateExtraction()
+  patch({ replyDraft: text, ...(!text.trim() ? { attachments: instance!.attachments.filter(attachment => attachment.source === 'manual') } : {}) }); notice('backfill-feedback')
   clearTimeout(extractTimer)
   const e = epoch
   if (text.trim()) extractTimer = setTimeout(() => { if (e === epoch) void extractFiles(text) }, 600)

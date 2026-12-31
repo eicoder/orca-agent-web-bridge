@@ -1382,6 +1382,22 @@ dialog::backdrop {
   }
 }
 
+#path-resolution { min-width:0; font-size:11px; color:var(--muted); }
+.resolution-actions { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+.resolution-action { border:1px solid var(--line); background:transparent; color:var(--muted); border-radius:5px; padding:5px 8px; font:inherit; cursor:pointer; max-width:100%; white-space:normal; }
+.resolution-action:hover { background:var(--hover); color:var(--text); }
+.resolution-directory { display:flex; align-items:center; gap:6px; min-width:0; }
+.resolution-directory>span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.resolution-directory svg { width:13px; height:13px; vertical-align:middle; }
+.resolution-menu { position:relative; flex:none; }
+.resolution-menu>summary { cursor:pointer; list-style:none; padding:3px 7px; border-radius:4px; }
+.resolution-menu>div { position:absolute; right:0; z-index:5; display:grid; gap:4px; padding:6px; width:min(180px,65vw); background:var(--canvas); border:1px solid var(--line); border-radius:6px; }
+.resolution-idle { display:flex; justify-content:flex-end; height:22px; }
+.resolution-issue { margin:5px 0; overflow-wrap:anywhere; }
+.resolution-issue>summary { display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; }
+.resolution-issue>summary span:last-child { white-space:nowrap; font-size:10px; }
+.resolution-issue p { margin:5px 0; }
+.resolution-invalid { margin:4px 0; color:var(--text); }
 @media(prefers-reduced-motion:reduce) {
   * {
     transition:none!important;

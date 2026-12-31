@@ -374,7 +374,8 @@ export interface ExtractFilesResult {
   message?: string
   workspaceId: string
   sourceKind?: 'workspace-agent' | 'bot-chat'
-  relativeBase?: 'workspace' | 'ambiguous'
+  relativeBase?: 'workspace' | 'ambiguous' | 'manual'
+  resolution?: { mode: string; path: string | null; valid: boolean; source: string } | null
   warnings?: string[]
   candidates: FileCandidate[]
   durationMs: number

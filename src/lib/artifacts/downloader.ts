@@ -148,7 +148,8 @@ export async function verifyDownloadDirWritable(targetDir: string): Promise<{ ok
  * Returns `{ ok: true, cancelled: true }` when the user cancels (never modifies config).
  */
 export async function pickDownloadDirNative(
-  initialDir?: string
+  initialDir?: string,
+  purpose: 'download' | 'resolution' = 'download'
 ): Promise<{ ok: true; cancelled: boolean; selectedPath?: string } | { ok: false; errorCode: string; message: string }> {
   const safeInit = initialDir && initialDir.trim() ? resolve(initialDir.trim()) : ''
   let validInit = ''
@@ -173,7 +174,7 @@ export async function pickDownloadDirNative(
         '$owner.Location = New-Object System.Drawing.Point(-32000, -32000)',
         '$owner.Size = New-Object System.Drawing.Size(1, 1)',
         '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
-        '$dlg.Description = "选择默认产物下载目录"',
+        purpose === 'resolution' ? '$dlg.Description = "选择路径解析目录"' : '$dlg.Description = "选择默认产物下载目录"',
         '$dlg.UseDescriptionForTitle = $true',
         '$dlg.ShowNewFolderButton = $true',
         '$dlg.AutoUpgradeEnabled = $true',
@@ -193,9 +194,10 @@ export async function pickDownloadDirNative(
     }
 
     if (process.platform === 'darwin') {
+      const title = purpose === 'resolution' ? '选择路径解析目录' : '选择默认产物下载目录'
       const script = validInit
-        ? `POSIX path of (choose folder with prompt "选择默认产物下载目录" default location POSIX file "${validInit.replace(/"/g, '\\"')}")`
-        : 'POSIX path of (choose folder with prompt "选择默认产物下载目录")'
+        ? `POSIX path of (choose folder with prompt "${title}" default location POSIX file "${validInit.replace(/"/g, '\\"')}")`
+        : `POSIX path of (choose folder with prompt "${title}")`
       try {
         const { stdout } = await execFileAsync('osascript', ['-e', script], { timeout: 180_000, encoding: 'utf8' })
         const picked = stdout.trim()
@@ -210,7 +212,7 @@ export async function pickDownloadDirNative(
 
     // Linux fallback: zenity
     try {
-      const args = ['--file-selection', '--directory', '--title=选择默认产物下载目录']
+      const args = ['--file-selection', '--directory', purpose === 'resolution' ? '--title=选择路径解析目录' : '--title=选择默认产物下载目录']
       if (validInit) args.push(`--filename=${validInit}/`)
       const { stdout } = await execFileAsync('zenity', args, { timeout: 180_000, encoding: 'utf8' })
       const picked = stdout.trim()
